@@ -92,3 +92,16 @@ cd android
 منتشرشده تحت مجوز [MIT](LICENSE).
 
 </div>
+
+---
+
+## English Overview
+
+**Madar Riazi (Riaziamoz)** is a self-hosted Persian math education platform for middle-school students (grades 7–9), built as three synchronized modules:
+
+- **`android/`:** Lightweight (~460 KB) zero-dependency native Java Android app supporting **Android 5.0 through Android 17** (`minSdk 21`, `targetSdk 35`). Includes an offline 917-question bank, interactive math labs served over a local virtual origin, 60-second speed challenges, 3D flashcards, bidirectional sync with the web portal, and an in-app APK updater (`AppUpdater` + `AppFileProvider`).
+- **`web-portal/`:** Minimal `Node.js` + `node:sqlite` backend and teacher/student web app for managing classes, homework assignments, descriptive photo grading, study logs, and live app settings.
+- **`live-class/`:** Isolated **LiveKit WebRTC** voice classroom with a multi-page interactive whiteboard, screen sharing, chat, polls, and guest join links.
+
+Download the latest signed Android release from [GitHub Releases](https://github.com/alijalayer/madar-riazi/releases/latest) or visit the live web portal at [riazi.cringeworld.ir](https://riazi.cringeworld.ir).
+
