@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>مدار ریاضی | آکادمی هوشمند آموزش و تمرین ریاضی</title>
+  <meta name="theme-color" content="#4f46e5" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234f46e5'/%3E%3Cstop offset='1' stop-color='%23059669'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='18' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='sans-serif' font-size='32' font-weight='800' fill='%23ffffff'%3E%D9%85%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/madar.css?v=8" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <button type="button" id="brand-home-btn" class="brand-btn" aria-label="صفحه اصلی مدار ریاضی">
+        <span class="brand-logo" aria-hidden="true">م</span>
+        <span class="brand-text">
+          <strong>مدار ریاضی</strong>
+          <small>آکادمی هوشمند آموزش و تمرین</small>
+        </span>
+      </button>
+      <nav class="topbar-actions" aria-label="منوی اصلی">
+        <button type="button" id="nav-lessons-btn" class="btn btn-ghost btn-sm">درسنامه و آزمایشگاه</button>
+        <a href="https://voice-test.cringeworld.ir" target="_blank" rel="noopener" id="nav-live-btn" class="btn btn-live btn-sm"><span class="live-dot" aria-hidden="true"></span>کلاس زنده</a>
+        <button type="button" id="nav-profile-btn" class="btn btn-primary btn-sm">ورود دانش‌آموز</button>
+        <a href="/teacher" id="nav-teacher-btn" class="btn btn-outline btn-sm">پنل معلم</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- ==================== 1. HOME VIEW ==================== -->
+    <section id="home-view" class="view-section">
+      <div class="hero-banner">
+        <div class="hero-pill">
+          <span class="pill-dot" aria-hidden="true"></span>
+          ویژه پایه‌های هفتم، هشتم و نهم • دسترسی سریع و داخلی
+        </div>
+        <h1 class="hero-title">یادگیری مفهومی و ساده با <span class="gradient-text">مدار ریاضی</span></h1>
+        <p class="hero-sub">
+          محیطی آرام و منظم برای مطالعه درسنامه، حل تمرین‌های اختصاصی، دریافت نمره تشویقی و ثبت ساعت مطالعه.
+        </p>
+        <div class="hero-cta-row">
+          <button type="button" id="hero-login-btn" class="btn btn-primary btn-lg">
+            <span>ورود به پروفایل من</span>
+            <svg class="ico ico-arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+          </button>
+          <button type="button" id="hero-lessons-btn" class="btn btn-emerald btn-lg">
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            <span>درسنامه و تمرین آزاد</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="home-cards-grid cards-4">
+        <button type="button" id="card-student-login" class="feature-card feature-card-indigo">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+          </div>
+          <h2>پروفایل شخصی دانش‌آموز</h2>
+          <p>ورود خصوصی با کد مدرسه و کد ملی برای حل تمرین‌های کلاس، کسب نمره تشویقی و ثبت ساعت مطالعه.</p>
+          <span class="feature-link">
+            <span>ورود به حساب</span>
+            <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+          </span>
+        </button>
+
+        <button type="button" id="card-lesson-hub" class="feature-card feature-card-emerald">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+          </div>
+          <h2>درسنامه و آزمایشگاه تعاملی</h2>
+          <p>خلاصه درس‌های هفتم تا نهم با مثال‌های گام‌به‌گام، تله‌های امتحانی، آزمایشگاه ریاضی و تمرین آزاد.</p>
+          <span class="feature-link">
+            <span>شروع یادگیری</span>
+            <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+          </span>
+        </button>
+
+        <a href="https://voice-test.cringeworld.ir" target="_blank" rel="noopener" id="card-live-class" class="feature-card feature-card-rose">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><path d="M12 19v3"/></svg>
+          </div>
+          <h2>کلاس زنده آنلاین</h2>
+          <p>ورود به کلاس صوتی زنده با تخته سفید تعاملی، چت، نظرسنجی، اشتراک صفحه و فایل‌های کلاس.</p>
+          <span class="feature-link">
+            <span>ورود به کلاس زنده</span>
+            <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+          </span>
+        </a>
+
+        <a href="/teacher" class="feature-card feature-card-amber">
+          <div class="feature-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10v6M2 10l10-5 10 5-10 5z"/><path d="M6 12v5c3 3 9 3 12 0v-5"/></svg>
+          </div>
+          <h2>پنل مدیریت معلم</h2>
+          <p>مدیریت مدارس، تصحیح برگه‌های تشریحی، پیگیری نمرات تشویقی دانش‌آموزان و خروجی اکسل.</p>
+          <span class="feature-link">
+            <span>ورود به پنل معلم</span>
+            <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+          </span>
+        </a>
+      </div>
+    </section>
+
+    <!-- ==================== 2. STUDENT LOGIN GATE ==================== -->
+    <section id="login-view" class="view-section hidden">
+      <div class="login-wrap">
+        <button type="button" id="login-back-btn" class="btn btn-ghost btn-sm back-link-btn">
+          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="m12 5 7 7-7 7"/></svg>
+          <span>بازگشت به صفحه اصلی</span>
+        </button>
+        <div class="card login-card">
+          <div class="login-badge">
+            <svg class="ico-xs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            <span>ورود امن و خصوصی</span>
+          </div>
+          <h2 class="login-title">ورود به پروفایل شخصی</h2>
+          <p class="login-desc">
+            کد مدرسه و کد ملی خود را وارد کنید. اطلاعات و تمرین‌های شما کاملاً محرمانه است.
+          </p>
+
+          <form id="student-login-form" class="form-stack" novalidate>
+            <div class="field">
+              <label for="school-code-input">کد مدرسه</label>
+              <input
+                id="school-code-input"
+                type="text"
+                inputmode="numeric"
+                maxlength="6"
+                dir="ltr"
+                class="input input-lg input-code"
+                placeholder="کد مدرسه را وارد کنید"
+                autocomplete="off"
+                required
+              />
+            </div>
+
+            <div class="field">
+              <label for="national-id-input">کد ملی</label>
+              <input
+                id="national-id-input"
+                type="text"
+                inputmode="numeric"
+                maxlength="12"
+                dir="ltr"
+                class="input input-lg input-code"
+                placeholder="کد ملی خود را وارد کنید"
+                autocomplete="off"
+                required
+              />
+              <small class="field-hint">اگر کد ملی شما با صفر شروع می‌شود، با یا بدون صفر اول پذیرفته می‌شود.</small>
+            </div>
+
+            <div id="login-error-box" class="alert alert-danger hidden"></div>
+
+            <button type="submit" id="login-submit-btn" class="btn btn-primary btn-lg btn-block">
+              ورود به پروفایل من ←
+            </button>
+          </form>
+
+          <div class="login-help">
+            کد مدرسه را ندارید یا مشکلی در ورود دارید؟ از معلم کلاس خود راهنمایی بگیرید.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3. MINIMAL STUDENT PROFILE ==================== -->
+    <section id="profile-view" class="view-section hidden">
+      <!-- Ultra-Clean Minimal Identity Strip -->
+      <div class="profile-hero card">
+        <div class="profile-id-row">
+          <div class="profile-avatar-circle" id="pf-avatar">د</div>
+          <div class="profile-id-meta">
+            <div class="profile-school-tag" id="pf-school-name">—</div>
+            <h2 class="profile-fullname" id="pf-full-name">—</h2>
+            <div class="profile-chips">
+              <span class="chip chip-indigo" id="pf-grade-chip">پایه —</span>
+              <span class="chip chip-slate" id="pf-class-chip">کلاس —</span>
+            </div>
+          </div>
+        </div>
+        <div class="profile-top-actions">
+          <button type="button" id="pf-open-lessons-btn" class="btn btn-emerald btn-sm">
+            <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/></svg>
+            <span>درسنامه پایه من</span>
+          </button>
+          <button type="button" id="pf-logout-btn" class="btn btn-outline btn-sm">خروج</button>
+        </div>
+      </div>
+
+      <!-- Smart Live Class Banner (shown automatically only while teacher is live) -->
+      <div id="pf-live-banner" class="card hidden" style="margin-bottom:16px; background:linear-gradient(135deg,#fff1f2 0%,#eef2ff 100%); border:1.5px solid #fda4af; padding:14px 18px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="live-dot" aria-hidden="true"></span>
+            <div>
+              <strong style="color:#be123c; font-size:0.98rem;">کلاس زنده استاد هم‌اکنون در حال برگزاری است!</strong>
+              <div id="pf-live-sub" style="font-size:0.84rem; color:#475569; margin-top:2px;">با یک کلیک و بدون نیاز به وارد کردن نام، مستقیم وارد کلاس شوید.</div>
+            </div>
+          </div>
+          <a id="pf-live-join-btn" href="https://voice-test.cringeworld.ir" target="_blank" rel="noopener" class="btn btn-primary btn-sm">🎙️ ورود سریع به کلاس زنده ←</a>
+        </div>
+      </div>
+
+      <!-- Sleek Slim Rewards Progress Card -->
+      <div class="rewards-card card">
+        <div class="rewards-top">
+          <div class="rewards-info">
+            <div class="rewards-label">
+              <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.66V17c0 .55-.47.98-.97 1.21C7.85 18.75 7 20.24 7 22"/><path d="M14 14.66V17c0 .55.47.98.97 1.21C16.15 18.75 17 20.24 17 22"/><path d="M18 2H6v7a6 6 0 0 0 12 0V2Z"/></svg>
+              <span>نمره تشویقی</span>
+            </div>
+            <div class="rewards-rule">هر <strong>۱۰ تمرین درست</strong> = <strong>+۰/۲۵ نمره</strong></div>
+          </div>
+          <div class="rewards-big-bonus">
+            <span class="bonus-num" id="pf-bonus-grade">+۰</span>
+            <span class="bonus-sub">نمره اضافه</span>
+          </div>
+        </div>
+
+        <div class="reward-progress-wrap">
+          <div class="reward-progress-bar">
+            <div class="reward-progress-fill" id="pf-reward-fill" style="width:0%"></div>
+          </div>
+          <div class="reward-progress-meta">
+            <span id="pf-reward-step-text">۰ از ۱۰ تمرین درست تا +۰/۲۵ نمره بعدی</span>
+            <span id="pf-total-correct-text">مجموع درست: ۰ تمرین</span>
+          </div>
+        </div>
+
+        <div id="pf-badges-row" class="badges-row"></div>
+      </div>
+
+      <!-- Clean Segmented Profile Tabs -->
+      <div class="pill-tabs" id="profile-tabs" role="tablist">
+        <button type="button" class="pill-tab active" data-ptab="exercises" role="tab">
+          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+          <span>تمرین‌های من</span>
+        </button>
+        <button type="button" class="pill-tab" data-ptab="study" role="tab">
+          <svg class="ico-sm" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>
+          <span>ساعت مطالعه و هم‌کلاسی‌ها</span>
+        </button>
+      </div>
+
+      <!-- Tab 1: My Assigned Chapter Exercises -->
+      <div id="ptab-exercises">
+        <div id="pf-sessions-list" class="sessions-grid"></div>
+
+        <!-- Active Exercise Workspace -->
+        <div id="exercise-workspace" class="hidden">
+          <div class="ws-topbar">
+            <button type="button" id="ws-back-sessions-btn" class="btn btn-outline btn-sm">← بازگشت به لیست تمرین‌ها</button>
+            <span class="chip chip-indigo" id="ws-title-badge">—</span>
+          </div>
+
+          <div id="ws-active-box">
+            <div class="card ws-progress-card">
+              <div class="ws-progress-head">
+                <strong id="ws-progress-label">۰ از ۰ سوال پاسخ داده شده</strong>
+                <span id="ws-save-pill" class="chip chip-emerald hidden">ذخیره شد ✓</span>
+              </div>
+              <div class="reward-progress-bar ws-bar-gap">
+                <div class="reward-progress-fill" id="ws-progress-fill" style="width:0%"></div>
+              </div>
+              <div id="ws-q-pills" class="q-pills-row"></div>
+            </div>
+
+            <div id="ws-questions-list" class="questions-stack"></div>
+
+            <div class="card final-submit-box">
+              <h3>ثبت نهایی و ارسال تمرین</h3>
+              <p>پس از اطمینان از پاسخ همه سوالات تستی و بارگذاری تصویر برگه‌های تشریحی، تمرین را ثبت کنید تا کارنامه و پاسخنامه نمایش داده شود.</p>
+              <button type="button" id="ws-submit-final-btn" class="btn btn-emerald btn-lg">ثبت نهایی و دریافت کارنامه ✓</button>
+            </div>
+          </div>
+
+          <!-- Submitted Result & Answer Key -->
+          <div id="ws-result-box" class="hidden">
+            <div class="card result-summary-card" id="ws-result-summary"></div>
+            <div class="card" id="ws-answer-key-card"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 2: Study Timer & Classmates Leaderboard -->
+      <div id="ptab-study" class="hidden">
+        <div class="study-grid">
+          <!-- Study Tracker Card -->
+          <div class="card study-tracker-card">
+            <div class="card-head-row">
+              <h3>ثبت ساعت مطالعه</h3>
+              <span class="chip chip-indigo">ریاضی</span>
+            </div>
+            <div class="study-stats-mini">
+              <div class="mini-stat">
+                <strong id="st-today-min">۰</strong>
+                <span>دقیقه امروز</span>
+              </div>
+              <div class="mini-stat">
+                <strong id="st-week-min">۰</strong>
+                <span>دقیقه این هفته</span>
+              </div>
+              <div class="mini-stat">
+                <strong id="st-total-min">۰</strong>
+                <span>کل دقایق</span>
+              </div>
+            </div>
+
+            <!-- Live Stopwatch -->
+            <div class="stopwatch-box">
+              <div class="stopwatch-time" id="stopwatch-display" dir="ltr">00:00:00</div>
+              <div class="stopwatch-btns">
+                <button type="button" id="sw-toggle-btn" class="btn btn-primary btn-sm">▶ شروع مطالعه</button>
+                <button type="button" id="sw-save-btn" class="btn btn-emerald btn-sm hidden">✓ ثبت زمان مطالعه</button>
+              </div>
+            </div>
+
+            <!-- Quick Manual Log -->
+            <form id="study-log-form" class="study-form" novalidate>
+              <label for="study-min-input">ثبت سریع مطالعه امروز</label>
+              <div class="quick-min-row">
+                <button type="button" class="quick-min-btn" data-min="15">+۱۵ دقیقه</button>
+                <button type="button" class="quick-min-btn" data-min="30">+۳۰ دقیقه</button>
+                <button type="button" class="quick-min-btn" data-min="45">+۴۵ دقیقه</button>
+                <button type="button" class="quick-min-btn" data-min="60">+۶۰ دقیقه</button>
+              </div>
+              <div class="study-form-row">
+                <input id="study-min-input" type="text" inputmode="numeric" maxlength="4" dir="ltr" class="input" placeholder="تعداد دقیقه" autocomplete="off" />
+                <input id="study-topic-input" type="text" maxlength="80" class="input" placeholder="مبحث مطالعه (اختیاری)" />
+                <button type="submit" id="study-submit-btn" class="btn btn-primary">ثبت</button>
+              </div>
+              <div id="study-msg" class="alert alert-success hidden"></div>
+            </form>
+
+            <div id="study-recent-list" class="recent-logs"></div>
+          </div>
+
+          <!-- Classmates Leaderboard Card (Same School & Same Class ONLY) -->
+          <div class="card leaderboard-card">
+            <div class="lb-head">
+              <h3>هم‌کلاسی‌ها</h3>
+              <span class="chip chip-amber" id="lb-class-label">فقط هم‌کلاسی‌های شما</span>
+            </div>
+            <p class="lb-sub">رتبه‌بندی بر اساس تمرین‌های درست و دقایق مطالعه این هفته در کلاس شما.</p>
+            <div id="lb-list" class="lb-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4. AIRY LESSON HUB ==================== -->
+    <section id="lesson-hub-view" class="view-section hidden">
+      <div class="hub-top-bar">
+        <button type="button" id="hub-back-btn" class="btn btn-outline btn-sm">← بازگشت</button>
+        <div class="hub-top-right">
+          <span id="hub-reward-pill" class="chip chip-emerald hidden"></span>
+          <button type="button" id="hub-go-profile-btn" class="btn btn-primary btn-sm">پروفایل من ←</button>
+        </div>
+      </div>
+
+      <!-- Grade / Chapter Switcher -->
+      <div class="chapter-switcher" id="chapter-switcher"></div>
+
+      <!-- Chapter Clean Banner -->
+      <div class="chapter-banner" id="chapter-banner">
+        <span class="chapter-grade-pill" id="ch-grade-pill">پایه —</span>
+        <h1 id="ch-title">—</h1>
+        <p id="ch-subtitle">—</p>
+      </div>
+
+      <!-- Horizontal Lesson Stepper -->
+      <div class="lesson-stepper" id="lesson-stepper"></div>
+
+      <!-- Dynamic Stage: Single Lesson / Interactive Lab / Open Practice -->
+      <div id="lesson-stage"></div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand-row">
+        <strong>مدار ریاضی</strong> • سامانه هوشمند آموزش و تمرین ریاضی
+        <span id="footer-apk-wrap"><a href="/downloads/riaziamoz.apk" download="riaziamoz.apk" class="footer-apk-pill">📱 نسخه اندروید (ریاضی‌آموز)</a></span>
+      </div>
+      <div id="footer-credit-text">طراح و سازنده: جلایری (پشتیبانی در پیام‌رسان شاد و تماس) — <a href="tel:09032037807" dir="ltr" class="tel-link">0903 203 7807</a></div>
+    </div>
+  </footer>
+
+  <!-- In-App Persian Toast Container -->
+  <div id="madar-toast-container" class="toast-container" role="region" aria-live="polite" aria-label="اعلان‌ها"></div>
+
+  <!-- In-App Persian Confirm Modal -->
+  <div id="madar-confirm-modal" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="confirm-modal-title" aria-describedby="confirm-modal-desc">
+    <div class="modal-dialog">
+      <div class="modal-icon" id="confirm-modal-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>
+      </div>
+      <h3 class="modal-title" id="confirm-modal-title">تأیید عملیات</h3>
+      <p class="modal-desc" id="confirm-modal-desc"></p>
+      <div class="modal-actions">
+        <button type="button" id="confirm-modal-ok" class="btn btn-emerald">تأیید</button>
+        <button type="button" id="confirm-modal-cancel" class="btn btn-outline">انصراف</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/labs.js?v=2"></script>
+  <script src="/madar.js?v=20"></script>
+</body>
+</html>

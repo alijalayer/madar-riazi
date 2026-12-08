@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>پنل معلم | مدار ریاضی</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234f46e5'/%3E%3Cstop offset='1' stop-color='%2306b6d4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='Tahoma,sans-serif' font-size='34' font-weight='bold' fill='%23ffffff'%3E%D9%85%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css?v=21" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-badge">م</span>
+        <div>
+          <div class="brand-title">پنل مدیریت معلم — مدار ریاضی</div>
+          <div class="brand-subtitle">سامانه مدیریت کلاس‌ها و ارزیابی</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <a href="https://voice-test.cringeworld.ir" target="_blank" rel="noopener" id="nav-live-link" class="btn btn-sm" style="background:#fff1f2; color:#be123c; border:1px solid #fecdd3; text-decoration:none;">🎙️ ورود به کلاس زنده</a>
+        <a href="/" id="nav-home-link" class="btn btn-outline btn-sm">بازگشت به صفحه اصلی / انتخاب نقش</a>
+        <button id="logout-btn" class="btn btn-danger btn-sm hidden">خروج</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- Login View -->
+    <section id="teacher-login-view" class="card teacher-login-card">
+      <span class="badge badge-primary" style="margin-bottom:10px;">ورود رسمی دبیران</span>
+      <h2 style="margin:0 0 8px; color:var(--text); font-size:1.5rem;">ورود به پروفایل معلم</h2>
+      <p style="margin:0 0 20px; color:var(--muted); font-size:0.92rem;">
+        برای ورود به پنل مدیریت، کد ملی و رمز عبور خود را وارد کنید.
+      </p>
+      <form id="teacher-login-form" class="form-grid" novalidate>
+        <input id="teacher-nid-input" type="text" inputmode="numeric" maxlength="12" dir="ltr" class="input" placeholder="کد ملی" autocomplete="username" required />
+        <input id="passcode-input" type="password" dir="ltr" class="input" placeholder="رمز عبور" autocomplete="current-password" required />
+        <div id="teacher-login-error" class="alert alert-danger hidden"></div>
+        <button type="submit" class="btn btn-primary">ورود به پنل</button>
+      </form>
+    </section>
+
+    <!-- Dashboard View -->
+    <section id="teacher-dashboard-view" class="hidden">
+      <div id="teacher-dashboard-error" class="alert alert-danger hidden" style="margin-top:0; margin-bottom:16px;"></div>
+      <!-- Teacher Profile & Colleagues Strip -->
+      <div id="teacher-profile-bar" class="card teacher-profile-bar">
+        <div class="teacher-profile-info">
+          <div class="teacher-profile-avatar">👨‍🏫</div>
+          <div>
+            <div class="teacher-profile-title-row">
+              <strong id="tp-name" class="teacher-profile-name">پروفایل معلم</strong>
+              <span id="tp-role-badge" class="badge badge-warning">مدیر کل سامانه</span>
+              <span id="tp-subject-badge" class="badge badge-primary">ریاضی</span>
+            </div>
+            <div id="tp-meta" class="teacher-profile-meta">پروفایل رسمی معلم</div>
+          </div>
+        </div>
+        <div class="teacher-profile-actions">
+          <button type="button" id="preview-student-btn" class="btn btn-primary btn-sm">👁️ مشاهده پنل دانش‌آموز (این کلاس)</button>
+          <a href="https://voice-test.cringeworld.ir" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm">🎙️ کلاس زنده و تخته سفید</a>
+          <button type="button" id="toggle-super-admin-btn" class="btn btn-outline btn-sm hidden">⚙️ تنظیمات کل سامانه</button>
+          <button type="button" id="toggle-change-pass-btn" class="btn btn-outline btn-sm">🔑 تغییر رمز عبور من</button>
+          <button type="button" id="toggle-colleagues-btn" class="btn btn-outline btn-sm">👥 مدیریت معلم‌ها (همکاران)</button>
+        </div>
+      </div>
+
+      <!-- Super-Admin Site Settings Panel (ONLY visible to is_super_admin) -->
+      <div id="super-admin-panel" class="card hidden" style="margin-bottom:14px; border-color:rgba(79,70,229,0.4);">
+        <div class="section-head-row">
+          <h3 class="section-heading" style="font-size:1.12rem;">⚙️ تنظیمات کل سامانه (ویژه مدیر کل)</h3>
+          <button type="button" id="close-super-admin-btn" class="btn btn-outline btn-sm">بستن</button>
+        </div>
+        <form id="super-admin-settings-form" class="colleagues-add-form" novalidate style="margin-top:12px;">
+          <div>
+            <label class="field-label-sm">نام سایت:</label>
+            <input id="sa-site-name" class="input" placeholder="نام سایت" required />
+          </div>
+          <div>
+            <label class="field-label-sm">زیرعنوان هدر:</label>
+            <input id="sa-site-tagline" class="input" placeholder="زیرعنوان کوتاه سایت" />
+          </div>
+          <div>
+            <label class="field-label-sm">هر چند تمرین درست = جایزه؟</label>
+            <input id="sa-reward-count" type="number" min="1" max="100" dir="ltr" class="input" />
+          </div>
+          <div>
+            <label class="field-label-sm">مقدار نمره تشویقی (مثلاً 0.25):</label>
+            <input id="sa-reward-bonus" type="text" dir="ltr" class="input" />
+          </div>
+          <div style="grid-column:1 / -1;">
+            <label class="field-label-sm">متن توضیح صفحه اصلی:</label>
+            <input id="sa-hero-sub" class="input" placeholder="متن خوش‌آمدگویی صفحه اول" />
+          </div>
+          <div style="grid-column:1 / -1;">
+            <label class="field-label-sm">متن فوتر (پایین صفحه):</label>
+            <input id="sa-footer-text" class="input" placeholder="متن پایین صفحه" />
+          </div>
+          <button type="submit" class="btn btn-primary">ذخیره تنظیمات سایت</button>
+        </form>
+        <div id="sa-settings-msg" class="alert hidden" style="margin-top:10px;"></div>
+
+        <div style="margin-top:18px; padding-top:14px; border-top:1px solid var(--border);">
+          <h4 style="margin:0 0 10px; font-size:0.98rem;">🏫 مدیریت مدارس و کدهای ورود</h4>
+          <div id="sa-schools-list" style="display:flex; flex-direction:column; gap:8px; margin-bottom:12px;"></div>
+          <form id="sa-add-school-form" class="colleagues-add-form" novalidate>
+            <div>
+              <label class="field-label-sm">نام کامل مدرسه جدید:</label>
+              <input id="sa-new-school-name" class="input" placeholder="نام کامل مدرسه" required />
+            </div>
+            <div>
+              <label class="field-label-sm">نام کوتاه:</label>
+              <input id="sa-new-school-short" class="input" placeholder="نام کوتاه برای منوها" />
+            </div>
+            <div>
+              <label class="field-label-sm">کد ۴ رقمی اختصاصی:</label>
+              <input id="sa-new-school-code" class="input" dir="ltr" placeholder="کد عددی مدرسه" required />
+            </div>
+            <button type="submit" class="btn btn-success">+ افزودن مدرسه جدید</button>
+          </form>
+          <div id="sa-school-msg" class="alert hidden" style="margin-top:10px;"></div>
+        </div>
+      </div>
+
+      <!-- Change My Password Panel (Collapsible) -->
+      <div id="change-pass-panel" class="card hidden" style="margin-bottom:14px;">
+        <div class="section-head-row">
+          <h3 class="section-heading" style="font-size:1.08rem;">🔑 تغییر رمز عبور اختصاصی من</h3>
+          <button type="button" id="close-change-pass-btn" class="btn btn-outline btn-sm">بستن</button>
+        </div>
+        <form id="change-pass-form" class="colleagues-add-form" novalidate style="margin-top:10px;">
+          <div>
+            <label class="field-label-sm">رمز عبور فعلی:</label>
+            <input id="cp-current" type="password" dir="ltr" class="input" placeholder="رمز عبور فعلی" required />
+          </div>
+          <div>
+            <label class="field-label-sm">رمز عبور جدید (حداقل ۸ کاراکتر):</label>
+            <input id="cp-new" type="password" dir="ltr" class="input" placeholder="رمز عبور جدید" required />
+          </div>
+          <button type="submit" class="btn btn-primary">ذخیره رمز جدید</button>
+        </form>
+        <div id="cp-msg" class="alert hidden" style="margin-top:10px;"></div>
+      </div>
+
+      <!-- Manage Colleague Teachers Panel (Collapsible) -->
+      <div id="colleagues-panel" class="card colleagues-panel hidden">
+        <div class="section-head-row">
+          <h3 class="section-heading" style="font-size:1.12rem;">👥 پروفایل معلم‌ها و افزودن همکار جدید</h3>
+          <button type="button" id="close-colleagues-btn" class="btn btn-outline btn-sm">بستن</button>
+        </div>
+        <div id="colleagues-list" class="colleagues-list-grid"></div>
+        <form id="add-colleague-form" class="colleagues-add-form" novalidate>
+          <div>
+            <label class="field-label-sm">نام و نام خانوادگی معلم:</label>
+            <input id="col-name" class="input" placeholder="نام و نام خانوادگی همکار" required />
+          </div>
+          <div>
+            <label class="field-label-sm">کد ملی ۱۰ رقمی:</label>
+            <input id="col-nid" class="input" dir="ltr" placeholder="کد ملی ۱۰ رقمی همکار" required />
+          </div>
+          <div>
+            <label class="field-label-sm">رمز عبور اختصاصی همکار (حداقل ۶ کاراکتر):</label>
+            <input id="col-pass" type="password" class="input" dir="ltr" placeholder="رمز عبور اولیه همکار" required />
+          </div>
+          <div>
+            <label class="field-label-sm">درس تخصصی:</label>
+            <input id="col-subject" class="input" value="ریاضی" placeholder="نام درس تخصصی" />
+          </div>
+          <div>
+            <label class="field-label-sm">شماره تماس (اختیاری):</label>
+            <input id="col-phone" class="input" dir="ltr" placeholder="شماره همراه (اختیاری)" />
+          </div>
+          <button type="submit" class="btn btn-primary">+ ثبت پروفایل معلم</button>
+        </form>
+        <div id="colleague-msg" class="alert hidden" style="margin-top:12px;"></div>
+      </div>
+
+      <div id="teacher-class-tabs" class="class-tabs-grid"></div>
+
+      <div class="card teacher-toolbar-card">
+        <div class="teacher-toolbar-group">
+          <label class="toolbar-label">کلاس / تمرین فعال:</label>
+          <select id="session-select" class="select teacher-session-select"></select>
+          <select id="session-mode-select" class="select teacher-mode-select" title="حالت جلسه">
+            <option value="practice">حالت: تمرین آموزشی</option>
+            <option value="exam">حالت: آزمون</option>
+          </select>
+          <button id="toggle-active-btn" class="btn btn-outline btn-sm"></button>
+        </div>
+        <div class="toolbar-actions">
+          <button id="new-session-btn" class="btn btn-primary btn-sm">+ تمرین / کلاس جدید</button>
+          <a id="export-csv-btn" href="#" class="btn btn-success btn-sm">خروجی اکسل (CSV)</a>
+        </div>
+      </div>
+
+      <div class="card school-codes-strip">
+        <div class="school-codes-label">🔐 کد ورود مدارس (برای ارسال به دانش‌آموزان):</div>
+        <div id="school-codes-badges" class="school-codes-badges">
+          <span class="badge badge-neutral">ورود دانش‌آموز: کد مدرسه + کد ملی ۱۰ رقمی</span>
+        </div>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div class="stat-value" id="stat-total">0</div>
+          <div class="stat-label">کل دانش‌آموزان کلاس</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value" id="stat-entered" style="color:var(--warning);">0</div>
+          <div class="stat-label">در حال حل</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value" id="stat-submitted" style="color:var(--success);">0</div>
+          <div class="stat-label">ثبت نهایی شده</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-value" id="stat-questions" style="color:var(--indigo);">0</div>
+          <div class="stat-label">تعداد تمرین‌ها</div>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="monitor">پایش زنده و پاسخ‌ها</button>
+        <button type="button" class="tab-btn" data-tab="questions">سوالات و کلید پاسخ درست</button>
+        <button type="button" class="tab-btn" data-tab="lesson">درسنامه و ویس معلم</button>
+        <button type="button" class="tab-btn" data-tab="students">مدیریت دانش‌آموزان</button>
+      </div>
+
+      <!-- Tab 1: Monitor -->
+      <div id="tab-monitor" class="card">
+        <div class="section-head-row" style="margin-bottom:16px;">
+          <h3 class="section-heading">وضعیت لحظه‌ای، پاسخ‌ها و برگه‌های دانش‌آموزان</h3>
+          <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+            <label style="font-size:0.86rem; color:var(--muted); display:flex; align-items:center; gap:6px; cursor:pointer;">
+              <input id="auto-refresh-chk" type="checkbox" checked />
+              بروزرسانی خودکار (هر ۱۰ ثانیه)
+            </label>
+            <button id="refresh-now-btn" class="btn btn-outline btn-sm">بروزرسانی</button>
+          </div>
+        </div>
+        <div class="search-box" style="margin-bottom:16px;">
+          <input id="monitor-search" type="search" class="input" placeholder="جستجوی نام دانش‌آموز..." autocomplete="off" />
+          <select id="monitor-filter" class="select monitor-filter-select">
+            <option value="all">همه دانش‌آموزان</option>
+            <option value="submitted">ثبت نهایی شده</option>
+            <option value="entered">در حال حل</option>
+            <option value="uploaded">دارای برگه ارسالی</option>
+            <option value="pending">وارد نشده</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>نام و نام خانوادگی</th>
+                <th>شماره همراه</th>
+                <th>وضعیت</th>
+                <th>نمره تستی</th>
+                <th>نمره تشریحی و نشان</th>
+                <th>برگه‌های ارسالی</th>
+                <th>جزئیات پاسخ و برگه</th>
+                <th>مدیریت قفل</th>
+              </tr>
+            </thead>
+            <tbody id="monitor-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Tab 2: Questions + Answer Keys -->
+      <div id="tab-questions" class="card hidden">
+        <h3 class="section-heading" style="margin-bottom:14px;">افزودن سوال / تمرین جدید</h3>
+        <form id="add-question-form" class="form-grid" novalidate>
+          <div class="form-row">
+            <div>
+              <label class="field-label">نوع سوال:</label>
+              <select id="q-type" class="select">
+                <option value="mcq">چهار گزینه‌ای (تصحیح خودکار)</option>
+                <option value="text">تشریحی (حل روی برگه و ارسال تصویر)</option>
+                <option value="upload">ارسال برگه</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label">مخاطب سوال:</label>
+              <select id="q-target" class="select">
+                <option value="">همه دانش‌آموزان این کلاس</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="field-label">متن سوال:</label>
+            <textarea id="q-prompt" class="textarea" rows="2" placeholder="صورت سوال را بنویسید..." required></textarea>
+          </div>
+          <div id="mcq-builder" class="form-grid mcq-builder-box">
+            <div style="font-weight:700; font-size:0.9rem; color:var(--indigo);">گزینه‌ها و گزینه صحیح:</div>
+            <div class="form-row">
+              <input class="input mcq-opt-input" placeholder="گزینه اول" />
+              <input class="input mcq-opt-input" placeholder="گزینه دوم" />
+              <input class="input mcq-opt-input" placeholder="گزینه سوم" />
+              <input class="input mcq-opt-input" placeholder="گزینه چهارم" />
+            </div>
+            <div>
+              <label style="font-size:0.88rem; font-weight:700;">گزینه صحیح:</label>
+              <select id="q-correct" class="select" style="max-width:220px; margin-top:4px;">
+                <option value="">بدون تصحیح خودکار</option>
+                <option value="0">گزینه ۱</option>
+                <option value="1">گزینه ۲</option>
+                <option value="2">گزینه ۳</option>
+                <option value="3">گزینه ۴</option>
+              </select>
+            </div>
+          </div>
+          <div>
+            <label class="field-label">راهنمایی / نکته برای دانش‌آموز (فقط در حالت تمرین آموزشی):</label>
+            <textarea id="q-hint" class="textarea" rows="2" placeholder="راهنمایی کوتاه بدون لو دادن جواب نهایی..."></textarea>
+          </div>
+          <div>
+            <label class="field-label">پاسخ درست و راه‌حل تشریحی (فقط در پنل معلم / پس از ثبت نهایی):</label>
+            <textarea id="q-correct-answer" class="textarea" rows="2" placeholder="پاسخ صحیح یا مراحل حل را برای راهنمای معلم بنویسید..."></textarea>
+          </div>
+          <div>
+            <details class="optional-diagram-details">
+              <summary style="cursor:pointer; color:var(--indigo); font-size:0.86rem; font-weight:700;">مشخصات نمودار هندسی JSON (اختیاری)</summary>
+              <textarea id="q-diagram-json" class="textarea" dir="ltr" rows="2" style="margin-top:8px;" placeholder="ساختار JSON نمودار هندسی (اختیاری)"></textarea>
+            </details>
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary">+ افزودن سوال و کلید پاسخ</button>
+          </div>
+        </form>
+
+        <hr class="section-divider" />
+        <h4 class="section-subheading">سوالات و کلید پاسخ‌های ثبت‌شده</h4>
+        <div id="questions-manage-list" class="form-grid"></div>
+      </div>
+
+      <!-- Tab: Lesson Notes & Teacher Audio -->
+      <div id="tab-lesson" class="card hidden">
+        <h3 class="section-heading" style="margin-bottom:14px;">مدیریت درسنامه و توضیح صوتی معلم</h3>
+        <div class="form-grid">
+          <div class="teacher-audio-panel">
+            <h4 class="section-subheading" style="margin-bottom:10px;">ویس کوتاه آموزشی معلم (MP3 / OGG / WebM / M4A — حداکثر ۱۰ مگابایت)</h4>
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+              <input id="teacher-audio-input" type="file" accept="audio/mpeg,audio/mp3,audio/ogg,audio/webm,audio/mp4,.mp3,.ogg,.webm,.m4a" class="input" style="flex:1 1 240px; width:auto;" />
+              <button type="button" id="teacher-audio-upload-btn" class="btn btn-primary btn-sm">آپلود ویس و اتصال به کلاس</button>
+              <button type="button" id="clear-audio-btn" class="btn btn-danger btn-sm hidden">حذف ویس</button>
+            </div>
+            <div id="teacher-audio-status" style="margin-top:8px; font-size:0.86rem;"></div>
+            <div id="teacher-audio-preview" style="margin-top:10px;"></div>
+            <div style="margin-top:10px;">
+              <label class="field-label-sm" style="color:var(--muted);">آدرس فایل صوتی (اختیاری / خودکار پس از آپلود):</label>
+              <input id="lesson-audio-url-input" type="text" dir="ltr" class="input" placeholder="آدرس فایل صوتی کلاس (اختیاری)" />
+            </div>
+          </div>
+
+          <form id="lesson-notes-form" class="form-grid">
+            <div>
+              <label class="field-label">محتوای درسنامه (JSON ساختاریافته فصل یا متن ساده):</label>
+              <textarea id="lesson-notes-editor" class="textarea" dir="auto" rows="10" placeholder="محتوای درسنامه یا JSON ساختاریافته..."></textarea>
+            </div>
+            <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
+              <button type="submit" id="save-lesson-btn" class="btn btn-success">ذخیره درسنامه و صوت کلاس</button>
+              <span id="lesson-save-status" class="hidden"></span>
+            </div>
+          </form>
+
+          <hr class="section-divider" style="margin:10px 0;" />
+          <h4 class="section-subheading" style="margin:0;">پیش‌نمایش درسنامه در صفحه دانش‌آموز</h4>
+          <div id="teacher-lesson-preview"></div>
+        </div>
+      </div>
+
+      <!-- Tab 3: Students -->
+      <div id="tab-students" class="card hidden">
+        <h3 class="section-heading" style="margin-bottom:8px;">افزودن گروهی دانش‌آموزان</h3>
+        <p style="margin:0 0 14px; color:var(--muted); font-size:0.9rem;">
+          می‌توانید لیست اسامی را (هر نفر در یک خط) یا خروجی CSV مدرسه (<code dir="ltr">first_name,last_name,...</code>) را مستقیم اینجا پیست کنید:
+        </p>
+        <form id="bulk-students-form" class="form-grid">
+          <textarea
+            id="bulk-names-input"
+            class="textarea"
+            rows="5"
+            placeholder="نام و نام خانوادگی هر دانش‌آموز در یک خط یا خروجی CSV مدرسه..."
+          ></textarea>
+          <div>
+            <button type="submit" class="btn btn-primary">افزودن به لیست کلاس</button>
+          </div>
+        </form>
+        <hr class="section-divider" />
+        <h4 class="section-subheading">لیست فعلی دانش‌آموزان کلاس</h4>
+        <div id="students-manage-list" style="display:flex; flex-wrap:wrap; gap:8px;"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- New Session Modal -->
+  <div id="new-session-modal" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h3 class="section-heading" style="margin-bottom:14px;">ساخت کلاس / تمرین جدید</h3>
+      <form id="new-session-form" class="form-grid" novalidate>
+        <div>
+          <label class="field-label">کد کلاس:</label>
+          <input id="new-session-class" class="input" placeholder="کد کلاس را وارد کنید" required />
+        </div>
+        <div>
+          <label class="field-label">عنوان تمرین:</label>
+          <input id="new-session-title" class="input" placeholder="عنوان کلاس یا تمرین" required />
+        </div>
+        <div>
+          <label class="field-label">توضیحات برای دانش‌آموز:</label>
+          <textarea id="new-session-desc" class="textarea" rows="2" placeholder="راهنمای کوتاه برای دانش‌آموزان..."></textarea>
+        </div>
+        <div class="form-row">
+          <div>
+            <label class="field-label">مدت زمان (دقیقه، ۰ = بدون محدودیت):</label>
+            <input id="new-session-duration" type="number" min="0" value="120" class="input" />
+          </div>
+          <div>
+            <label class="field-label">حالت جلسه:</label>
+            <select id="new-session-mode" class="select">
+              <option value="practice">تمرین آموزشی (با نکته و درسنامه)</option>
+              <option value="exam">آزمون (بدون نکته)</option>
+            </select>
+          </div>
+        </div>
+        <div id="new-session-error" class="alert alert-danger hidden"></div>
+        <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
+          <button type="button" id="cancel-new-session" class="btn btn-outline">انصراف</button>
+          <button type="submit" class="btn btn-primary">ایجاد کلاس / تمرین</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Student Answers Inspection Modal -->
+  <div id="answers-modal" class="modal-backdrop hidden">
+    <div class="modal-card modal-lg">
+      <div class="section-head-row" style="margin-bottom:14px;">
+        <h3 id="answers-modal-title" class="section-heading"></h3>
+        <button id="close-answers-modal" class="btn btn-outline btn-sm">بستن</button>
+      </div>
+      <div id="answers-modal-body" class="form-grid"></div>
+    </div>
+  </div>
+
+  <!-- Image Zoom Lightbox Modal -->
+  <div id="image-zoom-modal" class="modal-backdrop hidden" style="z-index:80;">
+    <div class="modal-card modal-lg" style="max-width:980px; padding:18px;">
+      <div class="section-head-row" style="margin-bottom:12px;">
+        <strong id="zoom-modal-title" style="color:var(--indigo); font-size:1rem;">پیش‌نمایش برگه</strong>
+        <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <a id="zoom-download-btn" href="#" download class="btn btn-primary btn-sm">دانلود فایل</a>
+          <a id="zoom-newtab-btn" href="#" target="_blank" class="btn btn-outline btn-sm">باز کردن در تب جدید</a>
+          <button type="button" id="close-zoom-modal" class="btn btn-outline btn-sm">بستن</button>
+        </div>
+      </div>
+      <div class="zoom-stage">
+        <img id="zoom-modal-img" src="" alt="پیش‌نمایش بزرگ برگه" />
+      </div>
+    </div>
+  </div>
+
+  <footer class="site-footer">
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <span class="footer-dot" aria-hidden="true"></span>
+        <strong>مدار ریاضی — پنل معلم</strong>
+        <span class="footer-sep">•</span>
+        <span class="footer-sub">پنل مدیریت، پایش زنده و تصحیح برخط</span>
+      </div>
+      <div class="footer-credit">
+        طراح و سازنده: جلایری (پیام‌رسان شاد و تماس) — <a href="tel:09032037807" dir="ltr" class="contact-tel-link">0903 203 7807</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="/teacher.js?v=21"></script>
+  <script>
+    (function () {
+      const toggleBtn = document.getElementById('toggle-colleagues-btn');
+      const closeBtn = document.getElementById('close-colleagues-btn');
+      const panel = document.getElementById('colleagues-panel');
+      const listEl = document.getElementById('colleagues-list');
+      const form = document.getElementById('add-colleague-form');
+      const msgEl = document.getElementById('colleague-msg');
+
+      function esc(str) {
+        return String(str || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function toEnDigits(str) {
+        return String(str || '')
+          .replace(/[۰-۹]/g, (d) => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(d)))
+          .replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+      }
+
+      function faErr(err, res, fallback) {
+        if (typeof window.__madarTeacherPersianError === 'function') {
+          return window.__madarTeacherPersianError(err, res, fallback);
+        }
+        if (err && typeof err === 'string' && /[\u0600-\u06FF]/.test(err)) return err;
+        return fallback || 'ارتباط با سرور برقرار نشد. لطفاً دوباره تلاش کنید.';
+      }
+
+      function showColleagueMsg(kind, text) {
+        if (!msgEl) return;
+        msgEl.className = 'alert ' + (kind === 'success' ? 'alert-success' : 'alert-danger');
+        msgEl.textContent = text;
+        msgEl.classList.remove('hidden');
+      }
+
+      async function loadTeacherProfileAndColleagues() {
+        try {
+          const res = await fetch('/api/teacher/colleagues', { credentials: 'same-origin' });
+          if (!res.ok) return;
+          const data = await res.json().catch(() => null);
+          if (!data) return;
+          if (data.me) {
+            document.getElementById('tp-name').textContent = data.me.full_name;
+            document.getElementById('tp-subject-badge').textContent = data.me.subject || 'ریاضی';
+            document.getElementById('tp-role-badge').textContent = data.me.is_super_admin ? 'مدیر کل سامانه' : 'دبیر همکار';
+            document.getElementById('tp-meta').textContent =
+              'کد ملی ثبت‌شده: ' + (data.me.national_id_masked || '***');
+            const codesWrap = document.getElementById('school-codes-badges');
+            if (codesWrap && Array.isArray(data.schools)) {
+              codesWrap.innerHTML = data.schools.map((sc, i) => (
+                '<span class="badge ' + (i === 0 ? 'badge-primary' : 'badge-success') + '">' +
+                esc(sc.name || sc.short_name) + ': <strong dir="ltr">' + esc(sc.code) + '</strong></span>'
+              )).join('') + '<span class="badge badge-neutral">ورود دانش‌آموز: کد مدرسه + کد ملی ۱۰ رقمی</span>';
+            }
+            const saBtn = document.getElementById('toggle-super-admin-btn');
+            if (!data.me.is_super_admin) {
+              if (form) form.classList.add('hidden');
+              if (saBtn) saBtn.classList.add('hidden');
+              if (saPanel) saPanel.classList.add('hidden');
+            } else {
+              if (form) form.classList.remove('hidden');
+              if (saBtn) saBtn.classList.remove('hidden');
+            }
+          }
+          if (Array.isArray(data.colleagues)) {
+            listEl.innerHTML = data.colleagues.map((c) => (
+              '<div class="colleague-item-card">' +
+                '<div>' +
+                  '<div style="font-weight:700; color:var(--text);">' + esc(c.full_name) + (c.is_super_admin ? ' ⭐' : '') + '</div>' +
+                  '<div style="font-size:0.78rem; color:var(--muted);">درس: ' + esc(c.subject || 'ریاضی') + ' • کد ملی: <span dir="ltr">' + esc(c.national_id_masked) + '</span></div>' +
+                '</div>' +
+                (!c.is_super_admin && data.me && data.me.is_super_admin
+                  ? '<button type="button" class="btn btn-danger btn-sm del-col-btn" data-id="' + esc(c.id) + '">حذف</button>'
+                  : '<span class="badge badge-success">فعال</span>') +
+              '</div>'
+            )).join('');
+            listEl.querySelectorAll('.del-col-btn').forEach((b) => {
+              b.addEventListener('click', async () => {
+                if (!confirm('این همکار غیرفعال شود؟')) return;
+                try {
+                  const delRes = await fetch('/api/teacher/colleagues/' + encodeURIComponent(b.dataset.id), {
+                    method: 'DELETE',
+                    credentials: 'same-origin',
+                  });
+                  if (!delRes.ok) {
+                    const delData = await delRes.json().catch(() => ({}));
+                    showColleagueMsg('error', faErr(delData.error, delRes, 'خطا در غیرفعال کردن همکار.'));
+                    return;
+                  }
+                  showColleagueMsg('success', 'پروفایل همکار با موفقیت غیرفعال شد.');
+                  loadTeacherProfileAndColleagues();
+                } catch (err) {
+                  showColleagueMsg('error', faErr(err, null, 'ارتباط با سرور برای حذف همکار برقرار نشد.'));
+                }
+              });
+            });
+          }
+        } catch {}
+      }
+
+      function closeOtherPanels(exceptEl) {
+        [panel, cpPanel, saPanel].forEach((p) => {
+          if (p && p !== exceptEl) p.classList.add('hidden');
+        });
+      }
+
+      if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => {
+          const willOpen = panel.classList.contains('hidden');
+          closeOtherPanels(panel);
+          panel.classList.toggle('hidden', !willOpen);
+          if (willOpen) loadTeacherProfileAndColleagues();
+        });
+      }
+      if (closeBtn) closeBtn.addEventListener('click', () => panel.classList.add('hidden'));
+      if (form) {
+        form.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          msgEl.classList.add('hidden');
+          const nameInput = document.getElementById('col-name');
+          const nidInput = document.getElementById('col-nid');
+          const passInput = document.getElementById('col-pass');
+          const subjectInput = document.getElementById('col-subject');
+          const phoneInput = document.getElementById('col-phone');
+          const fullName = nameInput.value.trim();
+          const nationalId = toEnDigits(nidInput.value).replace(/\D/g, '');
+          const colPass = passInput ? passInput.value.trim() : '';
+          if (!fullName) {
+            showColleagueMsg('error', 'لطفاً نام و نام خانوادگی همکار را وارد کنید.');
+            nameInput.focus();
+            return;
+          }
+          if (nationalId.length !== 10) {
+            showColleagueMsg('error', 'لطفاً کد ملی ۱۰ رقمی معتبر وارد کنید.');
+            nidInput.focus();
+            return;
+          }
+          if (colPass.length < 6) {
+            showColleagueMsg('error', 'لطفاً یک رمز عبور اختصاصی (حداقل ۶ کاراکتر) برای همکار وارد کنید.');
+            if (passInput) passInput.focus();
+            return;
+          }
+          const payload = {
+            full_name: fullName,
+            national_id: nationalId,
+            password: colPass,
+            subject: subjectInput.value.trim() || 'ریاضی',
+            phone: phoneInput.value.trim(),
+          };
+          const submitBtn = form.querySelector('button[type="submit"]');
+          if (submitBtn) submitBtn.disabled = true;
+          try {
+            const res = await fetch('/api/teacher/colleagues', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              showColleagueMsg('error', faErr(data.error, res, 'خطا در ثبت پروفایل همکار.'));
+              return;
+            }
+            showColleagueMsg('success', '✅ پروفایل معلم جدید با موفقیت ثبت شد! از الان می‌تواند با کد ملی خود وارد شود.');
+            form.reset();
+            subjectInput.value = 'ریاضی';
+            loadTeacherProfileAndColleagues();
+          } catch (err) {
+            showColleagueMsg('error', faErr(err, null, 'ارتباط با سرور برای ثبت همکار برقرار نشد.'));
+          } finally {
+            if (submitBtn) submitBtn.disabled = false;
+          }
+        });
+      }
+
+      const previewBtn = document.getElementById('preview-student-btn');
+      if (previewBtn) {
+        previewBtn.addEventListener('click', async () => {
+          const sel = document.getElementById('session-select');
+          const sessionId = sel ? Number(sel.value) : 0;
+          previewBtn.disabled = true;
+          try {
+            const r = await fetch('/api/teacher/preview-student', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ session_id: sessionId }),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (r.ok && d.redirect) {
+              if (typeof window.__madarTeacherDashboardError === 'function') {
+                window.__madarTeacherDashboardError('');
+              }
+              const win = window.open(d.redirect, '_blank');
+              if (!win) window.location.href = d.redirect;
+            } else {
+              const msg = faErr(d.error, r, 'امکان باز کردن پیش‌نمایش دانش‌آموز وجود نداشت.');
+              if (typeof window.__madarTeacherDashboardError === 'function') {
+                window.__madarTeacherDashboardError(msg);
+              } else {
+                alert(msg);
+              }
+            }
+          } catch (err) {
+            const msg = faErr(err, null, 'ارتباط با سرور برای باز کردن پیش‌نمایش دانش‌آموز برقرار نشد.');
+            if (typeof window.__madarTeacherDashboardError === 'function') {
+              window.__madarTeacherDashboardError(msg);
+            } else {
+              alert(msg);
+            }
+          } finally {
+            previewBtn.disabled = false;
+          }
+        });
+      }
+
+      const cpToggle = document.getElementById('toggle-change-pass-btn');
+      const cpClose = document.getElementById('close-change-pass-btn');
+      const cpPanel = document.getElementById('change-pass-panel');
+      const cpForm = document.getElementById('change-pass-form');
+      const cpMsg = document.getElementById('cp-msg');
+      if (cpToggle && cpPanel) {
+        cpToggle.addEventListener('click', () => {
+          const willOpen = cpPanel.classList.contains('hidden');
+          closeOtherPanels(cpPanel);
+          cpPanel.classList.toggle('hidden', !willOpen);
+        });
+      }
+      if (cpClose && cpPanel) cpClose.addEventListener('click', () => cpPanel.classList.add('hidden'));
+      if (cpForm) {
+        cpForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          cpMsg.classList.add('hidden');
+          const cur = document.getElementById('cp-current').value.trim();
+          const nw = document.getElementById('cp-new').value.trim();
+          if (!cur || nw.length < 8) {
+            cpMsg.className = 'alert alert-danger';
+            cpMsg.textContent = 'لطفاً رمز فعلی و رمز جدید (حداقل ۸ کاراکتر) را وارد کنید.';
+            cpMsg.classList.remove('hidden');
+            return;
+          }
+          const cpBtn = cpForm.querySelector('button[type="submit"]');
+          if (cpBtn) cpBtn.disabled = true;
+          try {
+            const r = await fetch('/api/teacher/change-password', {
+              method: 'POST',
+              credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ current_password: cur, new_password: nw }),
+            });
+            const d = await r.json().catch(() => ({}));
+            if (!r.ok) {
+              cpMsg.className = 'alert alert-danger';
+              cpMsg.textContent = faErr(d.error, r, 'تغییر رمز ناموفق بود.');
+              cpMsg.classList.remove('hidden');
+              return;
+            }
+            cpMsg.className = 'alert alert-success';
+            cpMsg.textContent = '✅ رمز عبور اختصاصی شما با موفقیت تغییر یافت!';
+            cpMsg.classList.remove('hidden');
+            cpForm.reset();
+          } catch (err) {
+            cpMsg.className = 'alert alert-danger';
+            cpMsg.textContent = faErr(err, null, 'خطا در ارتباط با سرور.');
+            cpMsg.classList.remove('hidden');
+          } finally {
+            if (cpBtn) cpBtn.disabled = false;
+          }
+        });
+      }
+
+      // Super-Admin Settings Panel Logic
+      const saToggle = document.getElementById('toggle-super-admin-btn');
+      const saClose = document.getElementById('close-super-admin-btn');
+      const saPanel = document.getElementById('super-admin-panel');
+      const saForm = document.getElementById('super-admin-settings-form');
+      const saMsg = document.getElementById('sa-settings-msg');
+      const saSchoolsEl = document.getElementById('sa-schools-list');
+      const saAddSchoolForm = document.getElementById('sa-add-school-form');
+      const saSchoolMsg = document.getElementById('sa-school-msg');
+
+      async function loadSuperAdminSettings() {
+        try {
+          const r = await fetch('/api/teacher/admin/settings', { credentials: 'same-origin' });
+          if (!r.ok) {
+            const errData = await r.json().catch(() => ({}));
+            saMsg.className = 'alert alert-danger';
+            saMsg.textContent = faErr(errData.error, r, 'خطا در دریافت تنظیمات سامانه.');
+            saMsg.classList.remove('hidden');
+            return;
+          }
+          const d = await r.json();
+          if (d.settings) {
+            document.getElementById('sa-site-name').value = d.settings.site_name || '';
+            document.getElementById('sa-site-tagline').value = d.settings.site_tagline || '';
+            document.getElementById('sa-hero-sub').value = d.settings.hero_subtitle || '';
+            document.getElementById('sa-footer-text').value = d.settings.footer_text || '';
+            document.getElementById('sa-reward-count').value = d.settings.reward_step_count || '10';
+            document.getElementById('sa-reward-bonus').value = d.settings.reward_step_bonus || '0.25';
+          }
+          if (Array.isArray(d.schools) && saSchoolsEl) {
+            saSchoolsEl.innerHTML = d.schools.map((sc) => (
+              '<div class="sa-school-row">' +
+                '<input class="input sa-sc-name" aria-label="نام کامل مدرسه" placeholder="نام کامل مدرسه" value="' + esc(sc.name) + '" data-id="' + esc(sc.id) + '" />' +
+                '<input class="input sa-sc-short" aria-label="نام کوتاه مدرسه" placeholder="نام کوتاه" value="' + esc(sc.short_name || '') + '" data-id="' + esc(sc.id) + '" />' +
+                '<input class="input sa-sc-code" dir="ltr" aria-label="کد مدرسه" placeholder="کد مدرسه" value="' + esc(sc.code) + '" data-id="' + esc(sc.id) + '" />' +
+                '<button type="button" class="btn btn-primary btn-sm sa-sc-save" data-id="' + esc(sc.id) + '">ذخیره</button>' +
+              '</div>'
+            )).join('');
+            saSchoolsEl.querySelectorAll('.sa-sc-save').forEach((btn) => {
+              btn.addEventListener('click', async () => {
+                const sid = Number(btn.dataset.id);
+                const row = btn.parentElement;
+                const payload = {
+                  id: sid,
+                  name: row.querySelector('.sa-sc-name').value.trim(),
+                  short_name: row.querySelector('.sa-sc-short').value.trim(),
+                  code: toEnDigits(row.querySelector('.sa-sc-code').value).replace(/\D/g, '').trim(),
+                };
+                if (!payload.name || payload.name.length < 3) {
+                  saSchoolMsg.className = 'alert alert-danger';
+                  saSchoolMsg.textContent = 'نام مدرسه باید حداقل ۳ کاراکتر باشد.';
+                  saSchoolMsg.classList.remove('hidden');
+                  return;
+                }
+                if (!payload.code || payload.code.length < 3 || payload.code.length > 8) {
+                  saSchoolMsg.className = 'alert alert-danger';
+                  saSchoolMsg.textContent = 'کد مدرسه باید بین ۳ تا ۸ رقم باشد.';
+                  saSchoolMsg.classList.remove('hidden');
+                  return;
+                }
+                btn.disabled = true;
+                try {
+                  const res = await fetch('/api/teacher/admin/schools', {
+                    method: 'POST', credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload),
+                  });
+                  const out = await res.json().catch(() => ({}));
+                  saSchoolMsg.className = res.ok ? 'alert alert-success' : 'alert alert-danger';
+                  saSchoolMsg.textContent = res.ok
+                    ? '✅ اطلاعات و کد مدرسه ذخیره شد!'
+                    : faErr(out.error, res, 'خطا در ذخیره اطلاعات مدرسه.');
+                  saSchoolMsg.classList.remove('hidden');
+                  if (res.ok) loadTeacherProfileAndColleagues();
+                } catch (err) {
+                  saSchoolMsg.className = 'alert alert-danger';
+                  saSchoolMsg.textContent = faErr(err, null, 'ارتباط با سرور برای ذخیره مدرسه برقرار نشد.');
+                  saSchoolMsg.classList.remove('hidden');
+                } finally {
+                  btn.disabled = false;
+                }
+              });
+            });
+          }
+        } catch (err) {
+          saMsg.className = 'alert alert-danger';
+          saMsg.textContent = faErr(err, null, 'ارتباط با سرور برای دریافت تنظیمات برقرار نشد.');
+          saMsg.classList.remove('hidden');
+        }
+      }
+
+      if (saToggle && saPanel) {
+        saToggle.addEventListener('click', () => {
+          const willOpen = saPanel.classList.contains('hidden');
+          closeOtherPanels(saPanel);
+          saPanel.classList.toggle('hidden', !willOpen);
+          if (willOpen) loadSuperAdminSettings();
+        });
+      }
+      if (saClose && saPanel) saClose.addEventListener('click', () => saPanel.classList.add('hidden'));
+      if (saForm) {
+        saForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          saMsg.classList.add('hidden');
+          const siteName = document.getElementById('sa-site-name').value.trim();
+          if (!siteName) {
+            saMsg.className = 'alert alert-danger';
+            saMsg.textContent = 'لطفاً نام سایت را وارد کنید.';
+            saMsg.classList.remove('hidden');
+            return;
+          }
+          const saBtn = saForm.querySelector('button[type="submit"]');
+          if (saBtn) saBtn.disabled = true;
+          try {
+            const res = await fetch('/api/teacher/admin/settings', {
+              method: 'POST', credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                site_name: siteName,
+                site_tagline: document.getElementById('sa-site-tagline').value,
+                hero_subtitle: document.getElementById('sa-hero-sub').value,
+                footer_text: document.getElementById('sa-footer-text').value,
+                reward_step_count: document.getElementById('sa-reward-count').value,
+                reward_step_bonus: document.getElementById('sa-reward-bonus').value,
+              }),
+            });
+            const out = await res.json().catch(() => ({}));
+            saMsg.className = res.ok ? 'alert alert-success' : 'alert alert-danger';
+            saMsg.textContent = res.ok
+              ? '✅ تنظیمات کل سامانه با موفقیت ذخیره و در کل سایت اعمال شد!'
+              : faErr(out.error, res, 'خطا در ذخیره تنظیمات سامانه.');
+            saMsg.classList.remove('hidden');
+          } catch (err) {
+            saMsg.className = 'alert alert-danger';
+            saMsg.textContent = faErr(err, null, 'ارتباط با سرور برای ذخیره تنظیمات برقرار نشد.');
+            saMsg.classList.remove('hidden');
+          } finally {
+            if (saBtn) saBtn.disabled = false;
+          }
+        });
+      }
+      if (saAddSchoolForm) {
+        saAddSchoolForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          saSchoolMsg.classList.add('hidden');
+          const name = document.getElementById('sa-new-school-name').value.trim();
+          const shortName = document.getElementById('sa-new-school-short').value.trim();
+          const code = toEnDigits(document.getElementById('sa-new-school-code').value).replace(/\D/g, '').trim();
+          if (!name || name.length < 3) {
+            saSchoolMsg.className = 'alert alert-danger';
+            saSchoolMsg.textContent = 'لطفاً نام کامل مدرسه (حداقل ۳ کاراکتر) را وارد کنید.';
+            saSchoolMsg.classList.remove('hidden');
+            return;
+          }
+          if (!code || code.length < 3 || code.length > 8) {
+            saSchoolMsg.className = 'alert alert-danger';
+            saSchoolMsg.textContent = 'کد مدرسه باید بین ۳ تا ۸ رقم باشد.';
+            saSchoolMsg.classList.remove('hidden');
+            return;
+          }
+          const addBtn = saAddSchoolForm.querySelector('button[type="submit"]');
+          if (addBtn) addBtn.disabled = true;
+          try {
+            const res = await fetch('/api/teacher/admin/schools', {
+              method: 'POST', credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ name, short_name: shortName, code }),
+            });
+            const out = await res.json().catch(() => ({}));
+            saSchoolMsg.className = res.ok ? 'alert alert-success' : 'alert alert-danger';
+            saSchoolMsg.textContent = res.ok
+              ? '✅ مدرسه جدید با موفقیت ثبت شد!'
+              : faErr(out.error, res, 'خطا در افزودن مدرسه.');
+            saSchoolMsg.classList.remove('hidden');
+            if (res.ok) {
+              saAddSchoolForm.reset();
+              loadSuperAdminSettings();
+              loadTeacherProfileAndColleagues();
+            }
+          } catch (err) {
+            saSchoolMsg.className = 'alert alert-danger';
+            saSchoolMsg.textContent = faErr(err, null, 'ارتباط با سرور برای ثبت مدرسه برقرار نشد.');
+            saSchoolMsg.classList.remove('hidden');
+          } finally {
+            if (addBtn) addBtn.disabled = false;
+          }
+        });
+      }
+
+      // Sync profile & collapsible panels cleanly with teacher.js auth state
+      window.__madarTeacherOnAuthChange = function (authenticated) {
+        if (authenticated) {
+          loadTeacherProfileAndColleagues();
+        } else {
+          if (panel) panel.classList.add('hidden');
+          if (cpPanel) cpPanel.classList.add('hidden');
+          if (saPanel) saPanel.classList.add('hidden');
+          if (saToggle) saToggle.classList.add('hidden');
+          if (msgEl) msgEl.classList.add('hidden');
+          if (cpMsg) cpMsg.classList.add('hidden');
+          if (saMsg) saMsg.classList.add('hidden');
+          if (saSchoolMsg) saSchoolMsg.classList.add('hidden');
+        }
+      };
+
+      // If teacher.js already finished checkAuth() before this inline script ran
+      const dashView = document.getElementById('teacher-dashboard-view');
+      if (dashView && !dashView.classList.contains('hidden')) {
+        loadTeacherProfileAndColleagues();
+      }
+    })();
+  </script>
+</body>
+</html>

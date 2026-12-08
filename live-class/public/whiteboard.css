@@ -1,0 +1,524 @@
+/* ==================== INTERACTIVE LIVE WHITEBOARD (MADAR RIAZI) ==================== */
+.wb-shell {
+  margin-bottom: 4px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.05);
+  font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+}
+
+body.wb-fs-active {
+  overflow: hidden;
+  overscroll-behavior: none;
+  touch-action: none;
+}
+
+.wb-shell.wb-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  margin: 0;
+  border-radius: 0;
+  border: 0;
+  padding: 10px 12px 12px;
+  gap: 8px;
+  background: #f4f7fb;
+  height: 100dvh;
+  width: 100vw;
+  box-shadow: none;
+  overscroll-behavior: none;
+}
+
+/* Header */
+.wb-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wb-header-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.wb-header-title h3 {
+  margin: 0;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: #0f172a;
+  font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+}
+
+.wb-pill {
+  font-size: 0.74rem;
+  font-weight: 700;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #ecfdf5;
+  color: #059669;
+  border: 1px solid rgba(5, 150, 105, 0.25);
+}
+
+.wb-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+/* Compact Grouped Toolbar */
+.wb-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.wb-shell.wb-fullscreen .wb-toolbar {
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  padding: 6px 10px;
+  background: #ffffff;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.wb-shell.wb-fullscreen .wb-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.wb-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  padding: 3px 6px;
+  border-radius: 11px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+}
+
+.wb-shell.wb-fullscreen .wb-group {
+  flex-wrap: nowrap;
+  flex-shrink: 0;
+  background: #f8fafc;
+}
+
+/* Buttons & Tools */
+.wb-tool,
+.wb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 32px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  border-radius: 9px;
+  padding: 5px 10px;
+  font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, transform 0.1s ease;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: manipulation;
+}
+
+.wb-tool:hover,
+.wb-btn:hover:not(:disabled) {
+  border-color: #c7d2fe;
+  background: #eef2ff;
+  color: #4f46e5;
+}
+
+.wb-tool:active,
+.wb-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.wb-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.wb-tool.active {
+  background: #4f46e5;
+  border-color: #4f46e5;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(79, 70, 229, 0.28);
+}
+
+.wb-tool.active:hover {
+  background: #4338ca;
+  border-color: #4338ca;
+  color: #ffffff;
+}
+
+.wb-btn-primary {
+  background: #4f46e5;
+  border-color: #4f46e5;
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(79, 70, 229, 0.2);
+}
+
+.wb-btn-primary:hover:not(:disabled) {
+  background: #4338ca;
+  border-color: #4338ca;
+  color: #ffffff;
+}
+
+/* Palm Rejection Indicator */
+.wb-btn-palm {
+  background: #f8fafc;
+  border-color: #cbd5e1;
+  color: #475569;
+}
+
+.wb-btn-palm.active {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.2), 0 4px 12px rgba(5, 150, 105, 0.22);
+}
+
+.wb-btn-palm.active:hover {
+  background: #047857;
+  border-color: #047857;
+  color: #ffffff;
+}
+
+.wb-btn-danger {
+  background: #fff1f2;
+  border-color: rgba(225, 29, 72, 0.24);
+  color: #e11d48;
+}
+
+.wb-btn-danger:hover:not(:disabled) {
+  background: #ffe4e6;
+  border-color: rgba(225, 29, 72, 0.45);
+  color: #be123c;
+}
+
+.wb-btn-mic {
+  background: #eef2ff;
+  border-color: rgba(79, 70, 229, 0.24);
+  color: #4f46e5;
+}
+
+.wb-btn-mic.mic-on {
+  background: #059669;
+  border-color: #059669;
+  color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.18);
+}
+
+/* Color Swatches */
+.wb-color {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid #e2e8f0;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+  touch-action: manipulation;
+}
+
+.wb-color:hover {
+  transform: scale(1.12);
+}
+
+.wb-color.active {
+  transform: scale(1.18);
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px #4f46e5, 0 3px 8px rgba(79, 70, 229, 0.3);
+}
+
+/* Brush Size & Background Select */
+.wb-size-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 4px;
+  font-size: 0.76rem;
+  color: #475569;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.wb-size-label input[type="range"] {
+  width: 72px;
+  accent-color: #4f46e5;
+  cursor: pointer;
+}
+
+.wb-select {
+  min-height: 32px;
+  background: #ffffff;
+  color: #0f172a;
+  border: 1px solid #cbd5e1;
+  border-radius: 9px;
+  padding: 4px 9px;
+  font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+  font-size: 0.78rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.wb-select:focus {
+  outline: none;
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+}
+
+/* Page Controls */
+.wb-pages {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.wb-page-label {
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #4f46e5;
+  background: #eef2ff;
+  border-radius: 8px;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+
+/* Drawing Stage */
+.wb-stage {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 340px;
+  max-height: 70vh;
+  background: #ffffff;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1.5px solid #cbd5e1;
+  box-shadow: inset 0 1px 3px rgba(15, 23, 42, 0.04);
+  touch-action: none; /* CRITICAL for Stylus & Palm Rejection! */
+  overscroll-behavior: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.wb-shell.wb-fullscreen .wb-stage {
+  flex: 1;
+  aspect-ratio: auto;
+  max-height: none;
+  min-height: 0;
+  border-radius: 14px;
+  border-color: #cbd5e1;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.06);
+}
+
+.wb-canvas,
+.wb-overlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+
+.wb-overlay {
+  pointer-events: none;
+}
+
+/* Inline Persian Text Editor on Whiteboard */
+.wb-text-editor {
+  position: absolute;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.98);
+  border: 1.5px solid #4f46e5;
+  box-shadow: 0 14px 32px rgba(15, 23, 42, 0.16);
+  backdrop-filter: blur(8px);
+  touch-action: manipulation;
+}
+
+.wb-text-editor input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #f8fafc;
+  color: #0f172a;
+  font-family: "Vazirmatn", system-ui, -apple-system, sans-serif;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+.wb-text-editor input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: #4f46e5;
+  box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.14);
+}
+
+.wb-text-editor-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+/* In-App Persian Clear Page Confirmation Modal */
+.wb-confirm-modal {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.36);
+  backdrop-filter: blur(4px);
+  touch-action: manipulation;
+}
+
+.wb-confirm-card {
+  width: 100%;
+  max-width: 340px;
+  padding: 18px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 20px 44px rgba(15, 23, 42, 0.22);
+  text-align: center;
+}
+
+.wb-confirm-card h4 {
+  margin: 0 0 6px;
+  font-size: 0.98rem;
+  font-weight: 800;
+  color: #0f172a;
+}
+
+.wb-confirm-card p {
+  margin: 0 0 14px;
+  font-size: 0.84rem;
+  color: #475569;
+  line-height: 1.65;
+}
+
+.wb-confirm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+/* Stylus Tip Footer */
+.wb-footer-tip {
+  padding: 9px 13px;
+  border-radius: 12px;
+  background: #eef2ff;
+  border: 1px solid rgba(79, 70, 229, 0.16);
+  font-size: 0.78rem;
+  color: #3730a3;
+  line-height: 1.65;
+}
+
+.wb-shell.wb-fullscreen .wb-footer-tip {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .wb-shell {
+    padding: 12px;
+    gap: 10px;
+  }
+
+  .wb-stage {
+    min-height: 270px;
+  }
+
+  .wb-toolbar {
+    padding: 6px;
+    gap: 6px;
+  }
+
+  .wb-group {
+    padding: 3px 5px;
+    gap: 4px;
+  }
+
+  .wb-tool,
+  .wb-btn {
+    min-height: 30px;
+    padding: 4px 8px;
+    font-size: 0.74rem;
+  }
+
+  .wb-color {
+    width: 22px;
+    height: 22px;
+  }
+}
+
+/* ==================== CROSS-DEVICE MOBILE / iOS / ANDROID / TABLET POLISH ==================== */
+html {
+  -webkit-text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+.wb-shell.wb-fullscreen {
+  padding-top: max(10px, env(safe-area-inset-top));
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  padding-left: max(10px, env(safe-area-inset-left));
+  padding-right: max(10px, env(safe-area-inset-right));
+}
+.wb-toolbar {
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 768px) {
+  input, select, textarea {
+    font-size: 16px !important; /* Prevents iPhone Safari auto-zoom */
+  }
+  .wb-stage {
+    aspect-ratio: 4 / 3;
+    min-height: 300px;
+    max-height: 62dvh;
+  }
+  .wb-tool, .wb-btn {
+    min-height: 38px;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .wb-stage {
+    aspect-ratio: auto;
+    min-height: 220px;
+    max-height: 72dvh;
+  }
+}

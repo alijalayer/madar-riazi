@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="theme-color" content="#4f46e5" />
+  <title>مدار ریاضی | کلاس زنده و تخته سفید</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M16 6a3.5 3.5 0 0 0-3.5 3.5v6.5a3.5 3.5 0 0 0 7 0V9.5A3.5 3.5 0 0 0 16 6Z' fill='%23ffffff'/%3E%3Cpath d='M22 15v1a6 6 0 0 1-12 0v-1M16 22v4M12.5 26h7' stroke='%23e0e7ff' stroke-width='2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/styles.css?v=5" />
+  <link rel="stylesheet" href="/whiteboard.css?v=4" />
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+            <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+            <line x1="12" y1="19" x2="12" y2="22"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>کلاس صوتی زنده و تخته سفید مدار ریاضی</h1>
+          <p class="brand-sub">اتاق ارتباط صوتی زنده • <span class="pill-test">نسخه آزمایشی جداگانه</span></p>
+        </div>
+      </div>
+
+      <div id="header-room-meta" class="header-meta hidden">
+        <span id="self-role-pill" class="role-pill"></span>
+        <button id="leave-btn" type="button" class="btn btn-ghost btn-sm">خروج از اتاق</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Role Selection View -->
+      <section id="role-view" class="role-view" aria-label="انتخاب نقش ورود">
+        <div class="hero-intro">
+          <h2>ورود به کلاس صوتی زنده</h2>
+          <p>این محیط برای آزمایش پخش زنده صدای معلم و گفت‌وگوی نوبتی دانش‌آموزان طراحی شده است.</p>
+        </div>
+
+        <div id="join-error" class="alert alert-error hidden" role="alert"></div>
+
+        <div class="role-grid">
+          <!-- Teacher Card -->
+          <form id="teacher-join-form" class="card role-card role-card-teacher" novalidate>
+            <div class="card-head">
+              <span class="card-icon card-icon-gold" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                  <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                  <line x1="8" y1="22" x2="16" y2="22"/>
+                  <line x1="12" y1="19" x2="12" y2="22"/>
+                </svg>
+              </span>
+              <div>
+                <h3>ورود به عنوان معلم (صدا و مدیریت اتاق)</h3>
+                <p>پخش صدا، مشاهده دست‌های بالا و اجازه صحبت به دانش‌آموزان</p>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label for="teacher-name-input">نام نمایشی معلم</label>
+              <input
+                id="teacher-name-input"
+                type="text"
+                maxlength="48"
+                placeholder="نام نمایشی معلم را وارد کنید"
+                autocomplete="name"
+              />
+            </div>
+
+            <div class="field-group">
+              <label for="teacher-passcode-input">رمز عبور اختصاصی معلم</label>
+              <div class="input-with-action">
+                <input
+                  id="teacher-passcode-input"
+                  type="password"
+                  placeholder="رمز عبور اختصاصی معلم را وارد کنید"
+                  autocomplete="current-password"
+                  required
+                />
+                <button id="toggle-passcode-btn" type="button" class="btn-icon" aria-label="نمایش یا مخفی کردن رمز">
+                  نمایش
+                </button>
+              </div>
+            </div>
+
+            <button id="teacher-join-btn" type="submit" class="btn btn-gold btn-block">
+              ورود به عنوان معلم
+            </button>
+          </form>
+
+          <!-- Student Card -->
+          <form id="student-join-form" class="card role-card role-card-student" novalidate>
+            <div class="card-head">
+              <span class="card-icon card-icon-emerald" aria-hidden="true">
+                <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 18v-6a9 9 0 0 1 18 0v6"/>
+                  <path d="M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3zM3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z"/>
+                </svg>
+              </span>
+              <div>
+                <h3>ورود به عنوان دانش‌آموز (شنونده)</h3>
+                <p>شنیدن صدای معلم و بلند کردن دست برای درخواست صحبت</p>
+              </div>
+            </div>
+
+            <div class="field-group">
+              <label for="student-name-input">نام و نام خانوادگی دانش‌آموز</label>
+              <input
+                id="student-name-input"
+                type="text"
+                maxlength="48"
+                placeholder="نام و نام خانوادگی خود را وارد کنید"
+                autocomplete="name"
+                required
+              />
+            </div>
+
+            <div class="student-note">
+              در بدو ورود صدای شما بسته است و به‌صورت خودکار شنونده هستید. هر زمان معلم اجازه دهد میکروفون شما باز می‌شود.
+            </div>
+
+            <button id="student-join-btn" type="submit" class="btn btn-emerald btn-block">
+              ورود به عنوان دانش‌آموز
+            </button>
+          </form>
+        </div>
+      </section>
+
+      <!-- Live Room View -->
+      <section id="room-view" class="room-view hidden" aria-label="اتاق صوتی زنده">
+        <!-- Adobe Connect Compact Studio Bar -->
+        <div class="card ac-studio-bar">
+          <div class="ac-bar-status">
+            <span id="connection-dot" class="status-dot dot-connecting"></span>
+            <span id="connection-badge" class="status-text">در حال اتصال...</span>
+            <span id="ac-room-status-pill" class="count-pill" style="display:none;"></span>
+            <span id="ac-rec-pill" class="count-pill ac-rec-pill hidden">🔴 در حال ضبط</span>
+            <div id="speaker-indicator" class="speaker-indicator" style="margin:0;">
+              <span class="pulse-ring" aria-hidden="true"></span>
+              <span id="speaker-text">در انتظار برقراری صدا...</span>
+            </div>
+          </div>
+
+          <div class="ac-bar-controls">
+            <!-- Teacher Quick Studio Bar -->
+            <div id="teacher-controls" class="ac-controls-inline hidden">
+              <button id="teacher-mic-btn" type="button" class="btn btn-mic btn-mic-off btn-sm" title="قطع و وصل میکروفون معلم">
+                <span id="teacher-mic-label">🎙️ میکروفون خاموش</span>
+              </button>
+              <button id="ac-screen-btn" type="button" class="btn btn-ghost btn-sm" title="اشتراک‌گذاری صفحه نمایش با همه دانش‌آموزان">🖥️ اشتراک صفحه</button>
+              <button id="ac-record-btn" type="button" class="btn btn-ghost btn-sm" title="ضبط آنلاین کلاس (تصویر تخته/صفحه + صدا)">🔴 ضبط کلاس</button>
+              <button id="lock-room-btn" type="button" class="btn btn-ghost btn-sm" title="قفل کردن ورود دانش‌آموزان جدید">🔓 ورود باز</button>
+              <button id="mute-all-btn" type="button" class="btn btn-ghost btn-sm" title="بی‌صدا کردن همه دانش‌آموزان">🔇 سکوت همه</button>
+              <button id="end-class-btn" type="button" class="btn btn-danger-outline btn-sm" title="پایان دادن و بستن کلاس برای همه">⛔ پایان کلاس</button>
+            </div>
+
+            <!-- Student Quick Studio Bar -->
+            <div id="student-controls" class="ac-controls-inline hidden">
+              <span id="student-perm-pill" class="perm-pill perm-locked">شنونده</span>
+              <span id="student-perm-banner" class="hidden"></span>
+              <button id="raise-hand-btn" type="button" class="btn btn-gold btn-sm" title="بلند کردن دست برای درخواست صحبت">✋ بلند کردن دست</button>
+              <button id="student-mic-btn" type="button" class="btn btn-mic btn-mic-locked btn-sm" title="قطع و وصل میکروفون پس از اجازه معلم" disabled>
+                <span id="student-mic-label">🔇 میکروفون قفل</span>
+              </button>
+              <button id="student-enable-audio-btn" type="button" class="btn btn-ghost btn-sm" title="فعال‌سازی پخش صدای کلاس">🔊 صدا</button>
+            </div>
+
+            <button id="ac-screen-restore-btn" type="button" class="btn btn-gold btn-sm hidden" title="نمایش دوباره صفحه نمایش اشتراک‌گذاری‌شده">🖥️ نمایش صفحه استاد</button>
+
+            <div class="status-counts">
+              <span id="participant-count" class="count-pill">۰ نفر</span>
+              <span id="hand-count-pill" class="count-pill count-pill-gold hidden">✋ ۰</span>
+            </div>
+          </div>
+        </div>
+
+        <div id="room-notice" class="alert alert-info hidden" role="status"></div>
+
+        <!-- Audio Playback Fallback Banner -->
+        <div id="audio-playback-bar" class="card audio-playback-bar hidden">
+          <div class="audio-playback-text">
+            <strong>پخش صدا آماده فعال‌سازی است</strong>
+            <span>اگر صدا پخش نمی‌شود، روی دکمه روبه‌رو بزنید تا صدای کلاس باز شود.</span>
+          </div>
+          <button id="enable-audio-btn" type="button" class="btn btn-gold btn-sm">فعال‌سازی صدا</button>
+        </div>
+
+        <!-- Adobe Connect 2-Pane Workspace: Main Whiteboard Stage + Side Pods -->
+        <div class="ac-workspace">
+          <div class="ac-main-stage">
+            <!-- Live Screen Share Stage (shown when teacher shares screen) -->
+            <div id="ac-screen-stage" class="card ac-stage-overlay hidden">
+              <div class="wb-header">
+                <div class="wb-header-title">
+                  <h3>🖥️ اشتراک‌گذاری صفحه نمایش استاد</h3>
+                  <span class="wb-pill">زنده (HD)</span>
+                </div>
+                <div class="wb-header-actions">
+                  <button type="button" id="ac-screen-fs-btn" class="wb-btn wb-btn-primary" title="نمایش تمام‌صفحه اشتراک صفحه">⛶ تمام‌صفحه</button>
+                  <button type="button" id="ac-screen-hide-btn" class="wb-btn" title="مخفی کردن موقت صفحه و نمایش تخته">🖊️ نمایش تخته</button>
+                </div>
+              </div>
+              <div id="ac-screen-video-wrap" class="ac-screen-video-wrap"></div>
+            </div>
+
+            <!-- Shared Document / Slide Stage (when teacher displays a file on stage) -->
+            <div id="ac-doc-stage" class="card ac-stage-overlay hidden">
+              <div class="wb-header">
+                <div class="wb-header-title">
+                  <h3 id="ac-doc-stage-title">📄 نمایش فایل روی صحنه</h3>
+                  <span class="wb-pill">اشتراک همگانی</span>
+                </div>
+                <div class="wb-header-actions">
+                  <a id="ac-doc-stage-dl" href="#" download class="wb-btn" title="دانلود فایل">⬇️ دانلود</a>
+                  <button type="button" id="ac-doc-stage-close" class="wb-btn wb-btn-danger hidden" title="بستن نمایش فایل روی صحنه">✕ بستن نمایش</button>
+                </div>
+              </div>
+              <div id="ac-doc-stage-body" class="ac-doc-stage-body"></div>
+            </div>
+
+            <!-- Interactive Live Whiteboard -->
+            <div id="wb-shell" class="card wb-shell">
+          <div class="wb-header">
+            <div class="wb-header-title">
+              <h3>🖊️ تخته سفید تعاملی</h3>
+              <span id="wb-status-pill" class="wb-pill">آماده تدریس</span>
+            </div>
+            <div class="wb-header-actions">
+              <button type="button" id="wb-fs-mic-btn" class="wb-btn wb-btn-mic hidden" title="قطع/وصل میکروفون">🎙️ صدا</button>
+              <button type="button" id="wb-palm-btn" class="wb-btn wb-btn-palm" title="حالت قلم (نادیده گرفتن لمس دست)">✋ حالت قلم: خاموش</button>
+              <button type="button" id="wb-lock-btn" class="wb-btn hidden" title="اجازه نوشتن به دانش‌آموزان">🔒 فقط معلم</button>
+              <button type="button" id="wb-fullscreen-btn" class="wb-btn wb-btn-primary" title="نمایش تمام‌صفحه تخته سفید">⛶ تمام‌صفحه</button>
+            </div>
+          </div>
+
+          <div id="wb-toolbar" class="wb-toolbar">
+            <!-- Tools -->
+            <div class="wb-group" id="wb-tools">
+              <button type="button" class="wb-tool active" data-tool="pen" title="قلم روان">🖊️ قلم</button>
+              <button type="button" class="wb-tool" data-tool="highlighter" title="هایلایتر">🖍️ ماژیک</button>
+              <button type="button" class="wb-tool" data-tool="eraser" title="پاک‌کن">🧽 پاک‌کن</button>
+              <button type="button" class="wb-tool" data-tool="laser" title="لیزر پوینتر زنده">🔴 لیزر</button>
+              <button type="button" class="wb-tool" data-tool="line" title="خط راست">╱ خط</button>
+              <button type="button" class="wb-tool" data-tool="arrow" title="بردار / پیکان">↗ بردار</button>
+              <button type="button" class="wb-tool" data-tool="rect" title="مستطیل">▭ مستطیل</button>
+              <button type="button" class="wb-tool" data-tool="circle" title="دایره">◯ دایره</button>
+              <button type="button" class="wb-tool" data-tool="text" title="نوشتن متن">🔤 متن</button>
+            </div>
+
+            <!-- Colors -->
+            <div class="wb-group" id="wb-colors">
+              <button type="button" class="wb-color active" data-color="#0f172a" style="background:#0f172a;" title="مشکی"></button>
+              <button type="button" class="wb-color" data-color="#2563eb" style="background:#2563eb;" title="آبی"></button>
+              <button type="button" class="wb-color" data-color="#dc2626" style="background:#dc2626;" title="قرمز"></button>
+              <button type="button" class="wb-color" data-color="#059669" style="background:#059669;" title="سبز"></button>
+              <button type="button" class="wb-color" data-color="#7c3aed" style="background:#7c3aed;" title="بنفش"></button>
+              <button type="button" class="wb-color" data-color="#ea580c" style="background:#ea580c;" title="نارنجی"></button>
+              <button type="button" class="wb-color" data-color="#ffffff" style="background:#ffffff; border-color:#94a3b8;" title="سفید (برای تخته سیاه)"></button>
+            </div>
+
+            <!-- Width & Background -->
+            <div class="wb-group">
+              <label class="wb-size-label" title="ضخامت قلم">
+                <span>ضخامت:</span>
+                <input id="wb-size-range" type="range" min="1.5" max="14" step="0.5" value="3.5" />
+              </label>
+              <select id="wb-bg-select" class="wb-select" title="پس‌زمینه تخته">
+                <option value="grid">شطرنجی ریاضی</option>
+                <option value="axes">دستگاه مختصات (x, y)</option>
+                <option value="white">تخته سفید ساده</option>
+                <option value="lined">خط‌دار دفتر</option>
+                <option value="dark">تخته سیاه</option>
+              </select>
+            </div>
+
+            <!-- Actions & Pages -->
+            <div class="wb-group">
+              <button type="button" id="wb-undo-btn" class="wb-btn" title="برگشت">↩️</button>
+              <button type="button" id="wb-redo-btn" class="wb-btn" title="جلو">↪️</button>
+              <button type="button" id="wb-clear-btn" class="wb-btn wb-btn-danger" title="پاک کردن کل صفحه">🗑️</button>
+              <button type="button" id="wb-export-btn" class="wb-btn" title="ذخیره تصویر تخته">💾 ذخیره</button>
+              <div class="wb-pages">
+                <button type="button" id="wb-prev-page" class="wb-btn" title="صفحه قبلی">▶</button>
+                <span id="wb-page-indicator" class="wb-page-label">صفحه ۱ / ۱</span>
+                <button type="button" id="wb-next-page" class="wb-btn" title="صفحه بعدی">◀</button>
+                <button type="button" id="wb-add-page" class="wb-btn wb-btn-primary" title="صفحه جدید">+ صفحه</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="wb-stage" class="wb-stage">
+            <canvas id="wb-canvas" class="wb-canvas"></canvas>
+            <canvas id="wb-overlay" class="wb-overlay"></canvas>
+
+            <!-- Inline Persian Text Editor Overlay -->
+            <div id="wb-text-editor" class="wb-text-editor hidden" role="dialog" aria-label="افزودن متن روی تخته">
+              <input
+                id="wb-text-input"
+                type="text"
+                maxlength="160"
+                placeholder="متن مورد نظر را بنویسید..."
+                autocomplete="off"
+                dir="rtl"
+              />
+              <div class="wb-text-editor-actions">
+                <button type="button" id="wb-text-confirm" class="wb-btn wb-btn-primary">افزودن</button>
+                <button type="button" id="wb-text-cancel" class="wb-btn">انصراف</button>
+              </div>
+            </div>
+
+            <!-- In-App Persian Clear Page Confirmation Overlay -->
+            <div id="wb-confirm-modal" class="wb-confirm-modal hidden" role="dialog" aria-modal="true" aria-labelledby="wb-confirm-title">
+              <div class="wb-confirm-card">
+                <h4 id="wb-confirm-title">پاک کردن کل صفحه</h4>
+                <p>آیا مطمئن هستید که تمام نوشته‌های این صفحه پاک شود؟</p>
+                <div class="wb-confirm-actions">
+                  <button type="button" id="wb-confirm-clear-yes" class="wb-btn wb-btn-danger">بله، پاک شود</button>
+                  <button type="button" id="wb-confirm-clear-no" class="wb-btn">انصراف</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+          </div><!-- /.ac-main-stage -->
+
+          <!-- Adobe Connect Side Pod Dock (Attendees | Chat | Polls) -->
+          <aside class="card ac-side-dock" aria-label="پادهای مدیریت کلاس">
+            <div class="ac-pod-tabs" id="ac-pod-tabs">
+              <button type="button" class="ac-pod-tab active" data-pod="attendees">👥 حاضرین <span id="roster-total-badge" class="ac-tab-badge">۰</span></button>
+              <button type="button" class="ac-pod-tab" data-pod="chat">💬 چت <span id="ac-chat-badge" class="ac-tab-badge hidden">۰</span></button>
+              <button type="button" class="ac-pod-tab" data-pod="poll">📊 نظرسنجی <span id="ac-poll-dot" class="ac-live-dot hidden"></span></button>
+              <button type="button" class="ac-pod-tab" data-pod="files">📁 فایل‌ها <span id="ac-files-badge" class="ac-tab-badge hidden">۰</span></button>
+            </div>
+
+            <!-- Pod 1: Attendees & Raise Hand -->
+            <div id="pod-attendees" class="ac-pod-body">
+              <div id="hand-queue-card" class="ac-hand-box hidden">
+                <div class="ac-subhead">
+                  <strong>✋ درخواست‌های صحبت</strong>
+                  <span id="hand-queue-count" class="count-pill count-pill-gold">۰</span>
+                </div>
+                <ul id="hand-queue-list" class="participant-list"></ul>
+              </div>
+              <ul id="participants-list" class="participant-list"></ul>
+            </div>
+
+            <!-- Pod 2: Live Class Chat -->
+            <div id="pod-chat" class="ac-pod-body hidden">
+              <div id="ac-chat-teacher-bar" class="ac-pod-toolbar hidden">
+                <button type="button" id="ac-chat-lock-btn" class="wb-btn" title="بستن یا باز کردن چت برای دانش‌آموزان">🔓 چت باز است</button>
+                <button type="button" id="ac-chat-clear-btn" class="wb-btn wb-btn-danger" title="پاک کردن تمام پیام‌های چت">🗑️ پاک کردن</button>
+              </div>
+              <div id="ac-chat-messages" class="ac-chat-messages">
+                <div class="ac-empty-msg">هنوز پیامی در چت کلاس ارسال نشده است.</div>
+              </div>
+              <form id="ac-chat-form" class="ac-chat-form" novalidate>
+                <input id="ac-chat-input" type="text" maxlength="320" placeholder="پیام خود را بنویسید..." autocomplete="off" />
+                <button type="submit" id="ac-chat-send-btn" class="btn btn-gold btn-sm">ارسال</button>
+              </form>
+            </div>
+
+            <!-- Pod 3: Quick Polls -->
+            <div id="pod-poll" class="ac-pod-body hidden">
+              <div id="ac-poll-active-box"></div>
+              <div id="ac-poll-creator" class="ac-poll-creator hidden">
+                <div class="ac-subhead" style="margin-bottom:8px;"><strong>ایجاد نظرسنجی سریع</strong></div>
+                <button type="button" id="ac-poll-quick-btn" class="btn btn-ghost btn-sm btn-block" style="margin-bottom:8px;">⚡ نظرسنجی آماده: «آیا مبحث را متوجه شدید؟»</button>
+                <form id="ac-poll-form" class="ac-poll-form" novalidate>
+                  <input id="ac-poll-q" type="text" maxlength="160" placeholder="متن سوال نظرسنجی..." />
+                  <input id="ac-poll-opts" type="text" maxlength="200" placeholder="گزینه‌ها با خط تیره (مثلاً: بله - خیر - تا حدودی)" />
+                  <button type="submit" class="btn btn-gold btn-sm btn-block">شروع نظرسنجی زنده</button>
+                </form>
+              </div>
+            </div>
+
+            <!-- Pod 4: Shared Files & Class Recordings -->
+            <div id="pod-files" class="ac-pod-body hidden">
+              <div id="ac-files-teacher-bar" class="ac-pod-toolbar hidden">
+                <input id="ac-file-input" type="file" class="hidden" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif,.doc,.docx,.ppt,.pptx,.zip,.mp4,.webm,.mp3" />
+                <button type="button" id="ac-file-upload-btn" class="btn btn-gold btn-sm btn-block">📤 اشتراک فایل / جزوه / تصویر (تا ۴۰ مگابایت)</button>
+              </div>
+              <div id="ac-files-upload-status" class="ac-empty-msg hidden">در حال آپلود فایل...</div>
+              <div id="ac-files-list" class="ac-files-list">
+                <div class="ac-empty-msg">هنوز فایلی یا ویدئوی ضبط‌شده‌ای به اشتراک گذاشته نشده است.</div>
+              </div>
+            </div>
+          </aside>
+        </div><!-- /.ac-workspace -->
+
+        <div id="remote-audio-container" class="sr-only" aria-hidden="true"></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>مدار ریاضی • طراح و سازنده: جلایری (پیام‌رسان شاد و تماس: <a href="tel:09032037807" dir="ltr" style="color:inherit; font-weight:700; text-decoration:none;">0903 203 7807</a>)</span>
+    </footer>
+  </div>
+
+  <script src="/vendor/livekit-client.umd.min.js?v=1"></script>
+  <script src="/whiteboard.js?v=5"></script>
+  <script src="/app.js?v=7"></script>
+  <script src="/adobe_pods.js?v=3"></script>
+</body>
+</html>
