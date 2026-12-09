@@ -24,6 +24,7 @@
       --indigo: #4f46e5;
       --indigo-soft: #eef2ff;
       --emerald: #059669;
+      --emerald-soft: #ecfdf5;
       --rose: #e11d48;
       --amber: #d97706;
     }
@@ -35,6 +36,7 @@
       --text: #f1f5f9;
       --muted: #94a3b8;
       --indigo-soft: #1e264d;
+      --emerald-soft: #0d332b;
     }
     body.dark .btn-outline,
     body.dark .input,
@@ -52,12 +54,32 @@
       color: var(--text);
       direction: rtl;
     }
+    .lab-meta-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-size: 0.78rem;
+      color: var(--muted);
+    }
+    .grade-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    .grade-tabs .btn {
+      width: 100%;
+      text-align: center;
+      padding: 8px 6px;
+    }
     .ch-tabs {
       display: flex;
       gap: 6px;
       overflow-x: auto;
       padding-bottom: 10px;
-      margin-bottom: 10px;
+      margin-bottom: 8px;
     }
     .card {
       background: var(--surface);
@@ -74,11 +96,11 @@
       background: #fff;
       color: var(--text);
       padding: 7px 12px;
-      font-size: 0.82rem;
+      font-size: 0.8rem;
       cursor: pointer;
       white-space: nowrap;
     }
-    .btn-sm { padding: 5px 10px; font-size: 0.78rem; }
+    .btn-sm { padding: 5px 10px; font-size: 0.76rem; }
     .btn-primary {
       background: var(--indigo);
       color: #fff;
@@ -98,10 +120,11 @@
       align-items: center;
       padding: 3px 10px;
       border-radius: 999px;
-      font-size: 0.76rem;
+      font-size: 0.74rem;
       font-weight: 700;
     }
     .chip-indigo { background: var(--indigo-soft); color: var(--indigo); }
+    .chip-emerald { background: var(--emerald-soft); color: var(--emerald); }
     .field {
       display: flex;
       flex-direction: column;
@@ -150,40 +173,102 @@
   </style>
 </head>
 <body>
+  <div class="lab-meta-bar">
+    <span class="chip chip-emerald">۱۷ آزمایشگاه تعاملی آفلاین</span>
+    <span>۲۶ فصل • پایه هفتم تا نهم</span>
+  </div>
+  <div class="grade-tabs" id="grade-tabs"></div>
   <div class="ch-tabs" id="ch-tabs"></div>
   <div id="lab-stage"></div>
   <script src="./labs.js"></script>
   <script>
     (function () {
       const chapters = [
-        { key: 'g7-ch4', labType: 'geometry-lab', label: 'هفتم • فصل ۴ (هندسه)' },
-        { key: 'g7-ch5', labType: 'prime-lab', label: 'هفتم • فصل ۵ (اعداد اول)' },
-        { key: 'g8-ch4', labType: 'algebra-lab', label: 'هشتم • فصل ۴ (جبر)' },
-        { key: 'g9-ch4', labType: 'power-lab', label: 'نهم • فصل ۴ (توان و ریشه)' }
+        // Grade 7 (9 chapters)
+        { key: 'g7-ch1', grade: 7, labType: 'problem-solving', label: 'فصل ۱: راهبردهای حل مسئله' },
+        { key: 'g7-ch2', grade: 7, labType: 'integers-line', label: 'فصل ۲: عددهای صحیح' },
+        { key: 'g7-ch3', grade: 7, labType: 'algebra-balance', label: 'فصل ۳: جبر و معادله' },
+        { key: 'g7-ch4', grade: 7, labType: 'geometry-lab', label: 'فصل ۴: هندسه و استدلال' },
+        { key: 'g7-ch5', grade: 7, labType: 'prime-lab', label: 'فصل ۵: شمارنده‌ها و اعداد اول' },
+        { key: 'g7-ch6', grade: 7, labType: 'volume-surface', label: 'فصل ۶: سطح و حجم' },
+        { key: 'g7-ch7', grade: 7, labType: 'powers-roots', label: 'فصل ۷: توان و جذر' },
+        { key: 'g7-ch8', grade: 7, labType: 'vectors-coords', label: 'فصل ۸: بردار و مختصات' },
+        { key: 'g7-ch9', grade: 7, labType: 'stats-prob', label: 'فصل ۹: آمار و احتمال' },
+        // Grade 8 (9 chapters)
+        { key: 'g8-ch1', grade: 8, labType: 'rationals-fractions', label: 'فصل ۱: عددهای گویا' },
+        { key: 'g8-ch2', grade: 8, labType: 'primes-sieve', label: 'فصل ۲: عددهای اول' },
+        { key: 'g8-ch3', grade: 8, labType: 'polygons-triangles', label: 'فصل ۳: چندضلعی‌ها' },
+        { key: 'g8-ch4', grade: 8, labType: 'algebra-lab', label: 'فصل ۴: جبر و معادله' },
+        { key: 'g8-ch5', grade: 8, labType: 'vectors-coords', label: 'فصل ۵: بردار و مختصات' },
+        { key: 'g8-ch6', grade: 8, labType: 'polygons-triangles', label: 'فصل ۶: مثلث' },
+        { key: 'g8-ch7', grade: 8, labType: 'powers-roots', label: 'فصل ۷: توان و جذر' },
+        { key: 'g8-ch8', grade: 8, labType: 'stats-prob', label: 'فصل ۸: آمار و احتمال' },
+        { key: 'g8-ch9', grade: 8, labType: 'circle-angles', label: 'فصل ۹: دایره' },
+        // Grade 9 (8 chapters)
+        { key: 'g9-ch1', grade: 9, labType: 'sets-venn', label: 'فصل ۱: مجموعه‌ها' },
+        { key: 'g9-ch2', grade: 9, labType: 'powers-roots', label: 'فصل ۲: عددهای حقیقی' },
+        { key: 'g9-ch3', grade: 9, labType: 'polygons-triangles', label: 'فصل ۳: استدلال و اثبات' },
+        { key: 'g9-ch4', grade: 9, labType: 'power-lab', label: 'فصل ۴: توان و ریشه' },
+        { key: 'g9-ch5', grade: 9, labType: 'algebra-balance', label: 'فصل ۵: عبارت‌های جبری' },
+        { key: 'g9-ch6', grade: 9, labType: 'linear-graph', label: 'فصل ۶: خط و معادله‌های خطی' },
+        { key: 'g9-ch7', grade: 9, labType: 'rationals-fractions', label: 'فصل ۷: عبارت‌های گویا' },
+        { key: 'g9-ch8', grade: 9, labType: 'volume-surface', label: 'فصل ۸: حجم و مساحت' }
       ];
+
+      const grades = [
+        { id: 7, label: 'هفتم (۹ فصل)' },
+        { id: 8, label: 'هشتم (۹ فصل)' },
+        { id: 9, label: 'نهم (۸ فصل)' }
+      ];
+
       const qp = new URLSearchParams(window.location.search);
       if (qp.get('dark') === '1') document.body.classList.add('dark');
       window.setLabTheme = function (isDark) {
         document.body.classList.toggle('dark', !!isDark);
       };
+
       let activeKey = qp.get('chapter') || 'g7-ch5';
       if (!chapters.some((c) => c.key === activeKey)) activeKey = 'g7-ch5';
+      let activeGrade = (chapters.find((c) => c.key === activeKey) || chapters[0]).grade;
 
       function render() {
-        const tabs = document.getElementById('ch-tabs');
+        const gTabs = document.getElementById('grade-tabs');
+        const cTabs = document.getElementById('ch-tabs');
         const stage = document.getElementById('lab-stage');
-        tabs.innerHTML = chapters.map((c) =>
+
+        gTabs.innerHTML = grades.map((g) =>
+          '<button type="button" class="btn ' + (g.id === activeGrade ? 'btn-primary' : 'btn-outline') + '" data-g="' + g.id + '">' + g.label + '</button>'
+        ).join('');
+        gTabs.querySelectorAll('button').forEach((b) => {
+          b.addEventListener('click', () => {
+            activeGrade = Number(b.dataset.g);
+            const firstOfGrade = chapters.find((c) => c.grade === activeGrade);
+            if (firstOfGrade) activeKey = firstOfGrade.key;
+            render();
+          });
+        });
+
+        const gradeChapters = chapters.filter((c) => c.grade === activeGrade);
+        cTabs.innerHTML = gradeChapters.map((c) =>
           '<button type="button" class="btn ' + (c.key === activeKey ? 'btn-primary' : 'btn-outline') + '" data-k="' + c.key + '">' + c.label + '</button>'
         ).join('');
-        tabs.querySelectorAll('button').forEach((b) => {
+        cTabs.querySelectorAll('button').forEach((b) => {
           b.addEventListener('click', () => { activeKey = b.dataset.k; render(); });
         });
-        const ch = chapters.find((c) => c.key === activeKey) || chapters[0];
+
+        const ch = chapters.find((c) => c.key === activeKey) || gradeChapters[0] || chapters[0];
         if (window.MadarLabs) window.MadarLabs.render(stage, ch);
       }
+
       window.setLabChapter = function (key) {
-        if (chapters.some((c) => c.key === key)) { activeKey = key; render(); }
+        const found = chapters.find((c) => c.key === key);
+        if (found) {
+          activeKey = found.key;
+          activeGrade = found.grade;
+          render();
+        }
       };
+
       render();
     })();
   </script>

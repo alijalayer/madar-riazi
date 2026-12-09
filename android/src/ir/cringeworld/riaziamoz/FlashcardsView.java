@@ -106,32 +106,10 @@ public class FlashcardsView {
         });
         root.addView(backBtn);
 
-        // Chapter switcher
-        HorizontalScrollView hs = new HorizontalScrollView(activity);
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        LinearLayout chRow = new LinearLayout(activity);
-        chRow.setOrientation(LinearLayout.HORIZONTAL);
-        chRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        for (JSONObject ch : repo.getOrderedChapters()) {
-            final String k = ch.optString("key");
-            boolean act = k.equals(chKey);
-            Button cb = act ? Fa.makePrimaryBtn(activity, repo.getShortChapterLabel(k)) : Fa.makeOutlineBtn(activity, repo.getShortChapterLabel(k));
-            LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            cLp.setMarginStart(Fa.dp(activity, 6));
-            cb.setLayoutParams(cLp);
-            cb.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { store.saveSelectedChapter(k); renderDeck(root); }
-            });
-            chRow.addView(cb);
-        }
-        hs.addView(chRow);
-        LinearLayout.LayoutParams hsLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        hsLp.bottomMargin = Fa.dp(activity, 12);
-        hs.setLayoutParams(hsLp);
-        root.addView(hs);
+        // 2-Level Grade -> Chapter switcher
+        root.addView(Fa.buildGradeChapterPicker(activity, repo, chKey, false, new Fa.OnChapterPick() {
+            @Override public void onPick(String k) { store.saveSelectedChapter(k); renderDeck(root); }
+        }));
 
         if (deck.isEmpty()) return;
 

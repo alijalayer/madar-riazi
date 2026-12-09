@@ -73,39 +73,16 @@ public class PracticeView {
         if (ch == null) return;
         final String resolvedKey = ch.optString("key", chKey);
 
-        // 1. Chapter selector
-        HorizontalScrollView chScroll = new HorizontalScrollView(ctx);
-        chScroll.setHorizontalScrollBarEnabled(false);
-        chScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        LinearLayout chRow = new LinearLayout(ctx);
-        chRow.setOrientation(LinearLayout.HORIZONTAL);
-        chRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        for (JSONObject item : repo.getOrderedChapters()) {
-            final String k = item.optString("key");
-            boolean active = k.equals(resolvedKey);
-            Button btn = active
-                    ? Fa.makePrimaryBtn(ctx, repo.getShortChapterLabel(k))
-                    : Fa.makeOutlineBtn(ctx, repo.getShortChapterLabel(k));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMarginStart(Fa.dp(ctx, 8));
-            btn.setLayoutParams(lp);
-            btn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    store.saveSelectedChapter(k);
-                    page = 1;
-                    renderContent(root, scroll);
-                }
-            });
-            chRow.addView(btn);
-        }
-        chScroll.addView(chRow);
-        LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        csLp.bottomMargin = Fa.dp(ctx, 12);
-        chScroll.setLayoutParams(csLp);
-        root.addView(chScroll);
+        // 1. 2-Level Grade (هفتم | هشتم | نهم) -> Chapter selector
+        root.addView(Fa.buildGradeChapterPicker(ctx, repo, resolvedKey, false, new Fa.OnChapterPick() {
+            @Override
+            public void onPick(String k) {
+                store.saveSelectedChapter(k);
+                lessonFilter = "all";
+                page = 1;
+                renderContent(root, scroll);
+            }
+        }));
 
         JSONArray mcqs = ch.optJSONArray("openPractice");
         JSONArray descs = ch.optJSONArray("descriptivePractice");
@@ -135,10 +112,18 @@ public class PracticeView {
             @Override public void pick(String v) { typeFilter = v; page = 1; renderContent(root, scroll); }
         }));
 
-        // Lesson filter
-        filterCard.addView(makeFilterRow(new String[][]{
-                {"all", "همه درس‌ها"}, {"l1", "درس ۱"}, {"l2", "درس ۲"}, {"l3", "درس ۳"}, {"l4", "درس ۴"}
-        }, lessonFilter, new OnPick() {
+        // Dynamic lesson filter based on chapter's lessons count (3 or 4 lessons)
+        JSONArray chLessons = ch.optJSONArray("lessons");
+        int lesCount = (chLessons != null && chLessons.length() > 0) ? chLessons.length() : 4;
+        String[][] lesItems = new String[lesCount + 1][2];
+        lesItems[0] = new String[]{"all", "همه درس‌ها"};
+        for (int li = 0; li < lesCount; li++) {
+            JSONObject lObj = chLessons != null ? chLessons.optJSONObject(li) : null;
+            String lid = (lObj != null && !lObj.optString("id").isEmpty()) ? lObj.optString("id") : ("l" + (li + 1));
+            String lnum = (lObj != null && !lObj.optString("num").isEmpty()) ? lObj.optString("num") : ("درس " + Fa.fa(li + 1));
+            lesItems[li + 1] = new String[]{lid, lnum};
+        }
+        filterCard.addView(makeFilterRow(lesItems, lessonFilter, new OnPick() {
             @Override public void pick(String v) { lessonFilter = v; page = 1; renderContent(root, scroll); }
         }));
 

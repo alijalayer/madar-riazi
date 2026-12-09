@@ -1401,10 +1401,17 @@ function buildG9Ch4() {
   return { openPractice: b.mcqs, descriptivePractice: b.descs };
 }
 
+const BANKS_G7 = require('./banks_g7');
+const BANKS_G8 = require('./banks_g8');
+const BANKS_G9 = require('./banks_g9');
+
 const QUESTION_BANKS = {
+  ...BANKS_G7,
   'g7-ch4': buildG7Ch4(),
   'g7-ch5': buildG7Ch5(),
+  ...BANKS_G8,
   'g8-ch4': buildG8Ch4(),
+  ...BANKS_G9,
   'g9-ch4': buildG9Ch4(),
 };
 

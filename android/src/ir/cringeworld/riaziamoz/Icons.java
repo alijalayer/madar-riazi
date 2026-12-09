@@ -27,6 +27,7 @@ public final class Icons {
     public static final int PHONE = 13;
     public static final int IDEA = 14;
     public static final int DOWNLOAD = 15;
+    public static final int LOCK = 16;
 
     private Icons() {}
 
@@ -218,6 +219,16 @@ public final class Icons {
                         path.lineTo(19.5f, 19.2f);
                         path.lineTo(19.5f, 15.8f);
                         canvas.drawPath(path, p);
+                        break;
+                    case LOCK:
+                        canvas.drawRoundRect(new RectF(5.5f, 11f, 18.5f, 20.5f), 2.5f, 2.5f, p);
+                        path.moveTo(8.5f, 11f);
+                        path.lineTo(8.5f, 7.8f);
+                        path.arcTo(new RectF(8.5f, 4.3f, 15.5f, 11.3f), 180, 180, false);
+                        path.lineTo(15.5f, 11f);
+                        canvas.drawPath(path, p);
+                        p.setStyle(Paint.Style.FILL);
+                        canvas.drawCircle(12f, 15.6f, 1.3f, p);
                         break;
                 }
                 canvas.restore();

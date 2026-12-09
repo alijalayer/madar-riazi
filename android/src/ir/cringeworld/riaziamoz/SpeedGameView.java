@@ -101,38 +101,15 @@ public class SpeedGameView {
         LinearLayout pickCard = Fa.makeCard(activity);
         pickCard.addView(Fa.makeText(activity, "انتخاب فصل چالش:", 14.5f, Fa.C_TEXT, true));
 
-        HorizontalScrollView hs = new HorizontalScrollView(activity);
-        hs.setHorizontalScrollBarEnabled(false);
-        hs.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        LinearLayout row = new LinearLayout(activity);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-
-        List<String[]> scopes = new ArrayList<>();
-        scopes.add(new String[]{"all", "همه فصل‌ها (ترکیبی)"});
-        for (JSONObject ch : repo.getOrderedChapters()) {
-            String k = ch.optString("key");
-            scopes.add(new String[]{k, repo.getShortChapterLabel(k)});
-        }
-        for (final String[] sc : scopes) {
-            boolean act = sc[0].equals(selectedScope);
-            Button b = act ? Fa.makePrimaryBtn(activity, sc[1]) : Fa.makeOutlineBtn(activity, sc[1]);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMarginStart(Fa.dp(activity, 6));
-            b.setLayoutParams(lp);
-            b.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { selectedScope = sc[0]; renderLobby(root); }
-            });
-            row.addView(b);
-        }
-        hs.addView(row);
+        LinearLayout picker = Fa.buildGradeChapterPicker(activity, repo, selectedScope, true, new Fa.OnChapterPick() {
+            @Override public void onPick(String k) { selectedScope = k; renderLobby(root); }
+        });
         LinearLayout.LayoutParams hsLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         hsLp.topMargin = Fa.dp(activity, 10);
         hsLp.bottomMargin = Fa.dp(activity, 14);
-        hs.setLayoutParams(hsLp);
-        pickCard.addView(hs);
+        picker.setLayoutParams(hsLp);
+        pickCard.addView(picker);
 
         Button startBtn = Fa.makeAccentBtn(activity, "شروع چالش ۶۰ ثانیه");
         startBtn.setOnClickListener(new View.OnClickListener() {

@@ -116,7 +116,7 @@ public class ProfileView {
 
         backdrop.addView(Fa.makeText(activity, "سلام به کلاس ریاضی!", 18.5f, Color.WHITE, true));
         TextView heroSub = Fa.makeText(activity,
-                siteTitle + " (" + Fa.fa(repo.getTotalQuestionCount()) + " سوال استاندارد، درسنامه و کلاس زنده)",
+                Fa.fa(repo.getTotalChapterCount()) + " فصل • " + Fa.faNum(repo.getTotalQuestionCount()) + " سوال • " + Fa.fa(repo.getTotalLabCount()) + " آزمایشگاه تعاملی",
                 12.5f, Color.parseColor("#EEF2FF"), false);
         heroSub.setPadding(0, Fa.dp(activity, 4), 0, 0);
         backdrop.addView(heroSub);
@@ -610,7 +610,8 @@ public class ProfileView {
         p1.setMarginEnd(Fa.dp(activity, 5));
         t1.setLayoutParams(p1);
 
-        View t2 = makeFlatUtilityTile(Icons.TARGET, "بانک " + Fa.fa(repo.getTotalQuestionCount()) + " سوال", "تمرین بدون اینترنت",
+        View t2 = makeFlatUtilityTile(Icons.TARGET, "بانک " + Fa.faNum(repo.getTotalQuestionCount()) + " سوال",
+                Fa.fa(repo.getTotalChapterCount()) + " فصل • " + Fa.fa(repo.getTotalLabCount()) + " آزمایشگاه",
                 Fa.C_INDIGO_SOFT, Fa.C_BORDER, Fa.C_INDIGO, Fa.C_SURFACE, new View.OnClickListener() {
             @Override public void onClick(View v) { actions.onOpenPractice(); }
         });
@@ -739,19 +740,24 @@ public class ProfileView {
 
     private void addMasteryChartCard(LinearLayout root) {
         LinearLayout cCard = Fa.makeCard(activity);
-        cCard.addView(Fa.makeText(activity, "پیشرفت حل تمرین در هر فصل", 14.5f, Fa.C_TEXT, true));
-        String[] keys = CurriculumRepo.CHAPTER_ORDER;
-        String[] labels = {"هفتم ۴", "هفتم ۵", "هشتم ۴", "نهم ۴"};
-        float[] vals = new float[keys.length];
-        String[] vTexts = new String[keys.length];
-        for (int i = 0; i < keys.length; i++) {
-            JSONObject ch = repo.getChapter(keys[i]);
-            int total = (ch != null && ch.optJSONArray("openPractice") != null) ? ch.optJSONArray("openPractice").length() : 170;
-            int local = store.getPracticeSelections(keys[i]).size();
-            int srv = store.getServerCompletions(keys[i]).size();
-            int count = Math.max(local, srv);
-            vals[i] = Math.min(1f, (float) count / Math.max(1, total));
-            vTexts[i] = Fa.fa(count);
+        cCard.addView(Fa.makeText(activity, "پیشرفت حل تمرین به تفکیک پایه (" + Fa.fa(repo.getTotalChapterCount()) + " فصل)", 14.5f, Fa.C_TEXT, true));
+        int[] grades = {7, 8, 9};
+        String[] labels = {"پایه هفتم", "پایه هشتم", "پایه نهم"};
+        float[] vals = new float[grades.length];
+        String[] vTexts = new String[grades.length];
+        for (int i = 0; i < grades.length; i++) {
+            int total = 0;
+            int solved = 0;
+            for (JSONObject ch : repo.getChaptersByGrade(grades[i])) {
+                String k = ch.optString("key");
+                int t = (ch.optJSONArray("openPractice") != null) ? ch.optJSONArray("openPractice").length() : 0;
+                total += t;
+                int local = store.getPracticeSelections(k).size();
+                int srv = store.getServerCompletions(k).size();
+                solved += Math.max(local, srv);
+            }
+            vals[i] = Math.min(1f, (float) solved / Math.max(1, total));
+            vTexts[i] = Fa.fa(solved);
         }
         Fa.ChapterBarChartView chart = new Fa.ChapterBarChartView(activity, labels, vals, vTexts);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Fa.dp(activity, 125));

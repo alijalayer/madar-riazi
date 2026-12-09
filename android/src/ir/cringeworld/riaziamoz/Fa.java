@@ -124,6 +124,18 @@ public final class Fa {
         return sb.toString();
     }
 
+    public static String faNum(int n) {
+        String s = String.valueOf(Math.abs(n));
+        StringBuilder grouped = new StringBuilder();
+        int len = s.length();
+        for (int i = 0; i < len; i++) {
+            if (i > 0 && (len - i) % 3 == 0) grouped.append('٬');
+            grouped.append(s.charAt(i));
+        }
+        if (n < 0) grouped.insert(0, '-');
+        return fa(grouped.toString());
+    }
+
     public static String toLatinDigits(String input) {
         if (input == null) return "";
         StringBuilder sb = new StringBuilder(input.length());
@@ -336,6 +348,122 @@ public final class Fa {
 
     public static void toast(Context ctx, String msg) {
         Toast.makeText(ctx, msg, Toast.LENGTH_SHORT).show();
+    }
+
+    public interface OnChapterPick {
+        void onPick(String chapterKey);
+    }
+
+    /**
+     * Reusable 2-level Grade (هفتم | هشتم | نهم) -> Chapter picker for all 26 chapters.
+     */
+    public static LinearLayout buildGradeChapterPicker(
+            final Context ctx,
+            final CurriculumRepo repo,
+            final String selectedKey,
+            final boolean includeAllOption,
+            final OnChapterPick onPick) {
+        final LinearLayout wrap = new LinearLayout(ctx);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams wLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        wLp.bottomMargin = dp(ctx, 12);
+        wrap.setLayoutParams(wLp);
+
+        final int activeGrade = "all".equals(selectedKey) ? 7 : repo.getGradeForChapter(selectedKey);
+
+        // Row 1: Grade segmented tabs (هفتم | هشتم | نهم)
+        LinearLayout gradeRow = new LinearLayout(ctx);
+        gradeRow.setOrientation(LinearLayout.HORIZONTAL);
+        gradeRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout.LayoutParams gRowLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gRowLp.bottomMargin = dp(ctx, 8);
+        gradeRow.setLayoutParams(gRowLp);
+
+        int[] grades = {7, 8, 9};
+        String[] gradeNames = {"هفتم", "هشتم", "نهم"};
+        for (int i = 0; i < grades.length; i++) {
+            final int g = grades[i];
+            java.util.List<org.json.JSONObject> gChs = repo.getChaptersByGrade(g);
+            boolean isAct = (g == activeGrade && !"all".equals(selectedKey));
+            String label = gradeNames[i] + " (" + fa(gChs.size()) + " فصل)";
+            Button gb = isAct
+                    ? makeButton(ctx, label, C_INDIGO, Color.WHITE, Color.TRANSPARENT)
+                    : makeButton(ctx, label, C_SURFACE, C_TEXT, C_BORDER);
+            gb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+            gb.setPadding(dp(ctx, 8), dp(ctx, 7), dp(ctx, 8), dp(ctx, 7));
+            gb.setMinHeight(dp(ctx, 40));
+            gb.setMinimumHeight(dp(ctx, 40));
+            LinearLayout.LayoutParams gLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < grades.length - 1) gLp.setMarginEnd(dp(ctx, 6));
+            gb.setLayoutParams(gLp);
+            gb.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    java.util.List<org.json.JSONObject> list = repo.getChaptersByGrade(g);
+                    if (!list.isEmpty()) {
+                        onPick.onPick(list.get(0).optString("key"));
+                    }
+                }
+            });
+            gradeRow.addView(gb);
+        }
+        wrap.addView(gradeRow);
+
+        // Row 2: Horizontal scrollable chapter pills for the active grade
+        android.widget.HorizontalScrollView chScroll = new android.widget.HorizontalScrollView(ctx);
+        chScroll.setHorizontalScrollBarEnabled(false);
+        chScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        LinearLayout chRow = new LinearLayout(ctx);
+        chRow.setOrientation(LinearLayout.HORIZONTAL);
+        chRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+
+        if (includeAllOption) {
+            boolean allAct = "all".equals(selectedKey);
+            Button allBtn = allAct
+                    ? makeEmeraldBtn(ctx, "همه ۲۶ فصل (ترکیبی)")
+                    : makeOutlineBtn(ctx, "همه ۲۶ فصل (ترکیبی)");
+            allBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+            allBtn.setPadding(dp(ctx, 12), dp(ctx, 7), dp(ctx, 12), dp(ctx, 7));
+            allBtn.setMinHeight(dp(ctx, 38));
+            allBtn.setMinimumHeight(dp(ctx, 38));
+            LinearLayout.LayoutParams aLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            aLp.setMarginEnd(dp(ctx, 6));
+            allBtn.setLayoutParams(aLp);
+            allBtn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { onPick.onPick("all"); }
+            });
+            chRow.addView(allBtn);
+        }
+
+        java.util.List<org.json.JSONObject> gradeChapters = repo.getChaptersByGrade(activeGrade);
+        for (int i = 0; i < gradeChapters.size(); i++) {
+            final org.json.JSONObject item = gradeChapters.get(i);
+            final String k = item.optString("key");
+            boolean active = k.equals(selectedKey);
+            String label = repo.getCompactChapterLabel(k);
+            Button btn = active
+                    ? makePrimaryBtn(ctx, label)
+                    : makeOutlineBtn(ctx, label);
+            btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.2f);
+            btn.setPadding(dp(ctx, 12), dp(ctx, 7), dp(ctx, 12), dp(ctx, 7));
+            btn.setMinHeight(dp(ctx, 38));
+            btn.setMinimumHeight(dp(ctx, 38));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMarginEnd(dp(ctx, 6));
+            btn.setLayoutParams(lp);
+            btn.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { onPick.onPick(k); }
+            });
+            chRow.addView(btn);
+        }
+        chScroll.addView(chRow);
+        wrap.addView(chScroll);
+        return wrap;
     }
 
     public static void confirm(Context ctx, String title, String message, String okLabel, final Runnable onConfirm) {

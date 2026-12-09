@@ -17,7 +17,7 @@ const MAX_JSON_BYTES = 256 * 1024;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
 const TEACHER_CONTACT = { name: 'جلایری', phone: '09032037807' };
 const TEACHER_HELP_TEXT = 'در صورت بروز مشکل با معلم خود تماس بگیرید.';
-const BLOCKED_STUDENT_PHONES = new Set(['09032037807', '09000000001']);
+const BLOCKED_STUDENT_PHONES = new Set(['09032037807', '09158817807']);
 
 function getPersianHttpError(status) {
   switch (status) {
@@ -915,6 +915,10 @@ const DEFAULT_SITE_SETTINGS = {
   footer_text: 'طراح و سازنده: جلایری (پشتیبانی در پیام‌رسان شاد و تماس) — 0903 203 7807',
   reward_step_count: '10',
   reward_step_bonus: '0.25',
+  app_version_code: '10',
+  app_version_name: '3.4.0',
+  app_apk_url: 'https://riazi.cringeworld.ir/downloads/riaziamoz.apk',
+  app_release_notes: '۲۶ فصل کامل هفتم تا نهم + ۳٬۴۱۰ سوال + ۱۷ آزمایشگاه تعاملی + بخش فیزیک و شیمی (به‌زودی)',
 };
 
 function getSiteSettings() {
@@ -1150,6 +1154,102 @@ function buildFullAccountProfilePayload(account, school) {
   };
 }
 
+function getTehranDayKey(nowMs = Date.now()) {
+  // Iran Standard Time UTC+03:30
+  const tehran = new Date(nowMs + 210 * 60 * 1000);
+  return tehran.toISOString().slice(0, 10);
+}
+
+function recordSiteVisit(req) {
+  try {
+    const ua = String(req.headers['user-agent'] || '').toLowerCase();
+    if (/bot|crawl|spider|slurp|bingpreview|googlebot|yandex|facebookexternalhit/.test(ua)) {
+      return;
+    }
+    const nowMs = Date.now();
+    const day = getTehranDayKey(nowMs);
+    const ip = getClientIp(req) || 'unknown';
+    const ipHash = crypto.createHash('sha256').update(`${ip}|${SECRET}`).digest('hex').slice(0, 20);
+
+    const existing = db
+      .prepare('SELECT last_seen_ms FROM site_visitor_hits WHERE day = ? AND ip_hash = ?')
+      .get(day, ipHash);
+
+    if (!existing) {
+      db.prepare('INSERT OR IGNORE INTO site_visitor_hits (day, ip_hash, last_seen_ms) VALUES (?, ?, ?)').run(
+        day,
+        ipHash,
+        nowMs
+      );
+      db.prepare(
+        `INSERT INTO site_daily_stats (day, page_views, unique_visitors)
+         VALUES (?, 1, 1)
+         ON CONFLICT(day) DO UPDATE SET
+           page_views = page_views + 1,
+           unique_visitors = unique_visitors + 1`
+      ).run(day);
+    } else {
+      const shouldCountView = nowMs - Number(existing.last_seen_ms || 0) > 60 * 1000;
+      db.prepare('UPDATE site_visitor_hits SET last_seen_ms = ? WHERE day = ? AND ip_hash = ?').run(
+        nowMs,
+        day,
+        ipHash
+      );
+      if (shouldCountView) {
+        db.prepare(
+          `INSERT INTO site_daily_stats (day, page_views, unique_visitors)
+           VALUES (?, 1, 0)
+           ON CONFLICT(day) DO UPDATE SET page_views = page_views + 1`
+        ).run(day);
+      }
+    }
+  } catch {}
+}
+
+function getPublicSiteStats() {
+  const nowMs = Date.now();
+  const today = getTehranDayKey(nowMs);
+  const cutoff15m = nowMs - 15 * 60 * 1000;
+  try {
+    const todayRow = db
+      .prepare('SELECT page_views, unique_visitors FROM site_daily_stats WHERE day = ?')
+      .get(today) || { page_views: 0, unique_visitors: 0 };
+    const totalRow = db
+      .prepare('SELECT COALESCE(SUM(page_views), 0) AS views, COALESCE(SUM(unique_visitors), 0) AS uniques FROM site_daily_stats')
+      .get() || { views: 0, uniques: 0 };
+    const onlineRow = db
+      .prepare('SELECT COUNT(*) AS cnt FROM site_visitor_hits WHERE last_seen_ms >= ?')
+      .get(cutoff15m) || { cnt: 0 };
+    const stuRow = db
+      .prepare('SELECT COUNT(*) AS total, SUM(CASE WHEN last_login_at IS NOT NULL THEN 1 ELSE 0 END) AS logged_in FROM student_accounts')
+      .get() || { total: 0, logged_in: 0 };
+    const practiceRow = db
+      .prepare('SELECT (SELECT COUNT(*) FROM practice_completions) + (SELECT COUNT(*) FROM answers) AS cnt')
+      .get() || { cnt: 0 };
+    return {
+      today_visits: Number(todayRow.page_views || 0),
+      today_unique: Number(todayRow.unique_visitors || 0),
+      total_visits: Number(totalRow.views || 0),
+      total_unique: Number(totalRow.uniques || 0),
+      online_now: Math.max(1, Number(onlineRow.cnt || 0)),
+      total_students: Number(stuRow.total || 0),
+      students_logged_in: Number(stuRow.logged_in || 0),
+      total_practice_answers: Number(practiceRow.cnt || 0),
+    };
+  } catch {
+    return {
+      today_visits: 0,
+      today_unique: 0,
+      total_visits: 0,
+      total_unique: 0,
+      online_now: 1,
+      total_students: 0,
+      students_logged_in: 0,
+      total_practice_answers: 0,
+    };
+  }
+}
+
 async function handleApi(req, res, parsedUrl) {
   const pathname = parsedUrl.pathname;
   const method = req.method;
@@ -1157,6 +1257,30 @@ async function handleApi(req, res, parsedUrl) {
   // --- PUBLIC SITE SETTINGS (Safe branding & reward rule only, zero PII) ---
   if (method === 'GET' && pathname === '/api/public/settings') {
     return sendJson(res, 200, { settings: getSiteSettings() });
+  }
+
+  // --- PUBLIC ANDROID APP VERSION METADATA ---
+  if (method === 'GET' && pathname === '/api/public/app-version') {
+    const s = getSiteSettings();
+    const versionCode = Number(s.app_version_code) || 10;
+    const versionName = s.app_version_name || '3.4.0';
+    const apkUrl = s.app_apk_url || 'https://riazi.cringeworld.ir/downloads/riaziamoz.apk';
+    const changelog = s.app_release_notes || DEFAULT_SITE_SETTINGS.app_release_notes;
+    return sendJson(res, 200, {
+      versionCode,
+      versionName,
+      apkUrl,
+      changelog,
+      releaseNotes: changelog,
+    });
+  }
+
+  // --- PUBLIC LIVE SITE STATS (Safe aggregate counters only, zero PII) ---
+  if (method === 'GET' && pathname === '/api/public/stats') {
+    if (parsedUrl.searchParams.get('hit') === '1') {
+      recordSiteVisit(req);
+    }
+    return sendJson(res, 200, { stats: getPublicSiteStats() });
   }
 
   // --- PUBLIC CHAPTERS CATALOG (Grades 7, 8, 9) ---
@@ -1228,7 +1352,9 @@ async function handleApi(req, res, parsedUrl) {
 
     clearLoginFailures(rlKey);
     const now = new Date().toISOString();
-    db.prepare('UPDATE student_accounts SET last_login_at = ? WHERE id = ?').run(now, account.id);
+    db.prepare(
+      'UPDATE student_accounts SET last_login_at = ?, last_seen_at = ?, login_count = COALESCE(login_count, 0) + 1 WHERE id = ?'
+    ).run(now, now, account.id);
 
     const token = signPayload(JSON.stringify({ role: 'student_account', accountId: account.id, iat: Date.now() }));
     const profile = buildFullAccountProfilePayload(account, school);
@@ -1260,6 +1386,12 @@ async function handleApi(req, res, parsedUrl) {
     if (!auth) {
       return sendJson(res, 401, { authenticated: false, error: 'لطفاً با کد مدرسه و کد ملی وارد شوید.' });
     }
+    try {
+      db.prepare('UPDATE student_accounts SET last_seen_at = ? WHERE id = ?').run(
+        new Date().toISOString(),
+        auth.account.id
+      );
+    } catch {}
     return sendJson(res, 200, {
       authenticated: true,
       profile: buildFullAccountProfilePayload(auth.account, auth.school),
@@ -2399,6 +2531,27 @@ async function handleApi(req, res, parsedUrl) {
       return sendJson(res, 200, { ok: true });
     }
 
+    if (method === 'GET' && pathname === '/api/teacher/activity') {
+      const accounts = db
+        .prepare(
+          `SELECT a.id, a.full_name, a.grade, a.class_code, a.last_login_at, a.last_seen_at,
+                  COALESCE(a.login_count, 0) AS login_count,
+                  s.name AS school_name, s.short_name AS school_short_name
+           FROM student_accounts a
+           JOIN schools s ON s.id = a.school_id
+           ORDER BY COALESCE(a.last_seen_at, a.last_login_at, '') DESC, s.id ASC, a.class_code ASC, a.full_name ASC`
+        )
+        .all();
+      const dailyHistory = db
+        .prepare('SELECT day, page_views, unique_visitors FROM site_daily_stats ORDER BY day DESC LIMIT 14')
+        .all();
+      return sendJson(res, 200, {
+        stats: getPublicSiteStats(),
+        accounts,
+        dailyHistory,
+      });
+    }
+
     if (method === 'GET' && pathname === '/api/teacher/overview') {
       const sessions = db
         .prepare('SELECT * FROM sessions ORDER BY class_code ASC, id ASC')
@@ -3129,10 +3282,74 @@ const server = http.createServer(async (req, res) => {
     }
 
     const normalizedPath = normalizePathname(pathname);
+    if (pathname === '/robots.txt') {
+      const robots = [
+        'User-agent: *',
+        'Allow: /',
+        'Disallow: /teacher',
+        'Disallow: /teacher.html',
+        'Disallow: /api/',
+        'Disallow: /uploads/',
+        'Sitemap: https://riazi.cringeworld.ir/sitemap.xml',
+        '',
+      ].join('\n');
+      res.writeHead(200, {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600',
+      });
+      return res.end(robots);
+    }
+    if (pathname === '/sitemap.xml') {
+      const today = getTehranDayKey();
+      const urls = [
+        { loc: 'https://riazi.cringeworld.ir/', priority: '1.0', freq: 'daily' },
+        { loc: 'https://riazi.cringeworld.ir/lessons', priority: '0.9', freq: 'weekly' },
+      ];
+      const xml =
+        '<?xml version="1.0" encoding="UTF-8"?>\n' +
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n' +
+        urls
+          .map(
+            (u) =>
+              `  <url><loc>${u.loc}</loc><lastmod>${today}</lastmod><changefreq>${u.freq}</changefreq><priority>${u.priority}</priority></url>`
+          )
+          .join('\n') +
+        '\n</urlset>\n';
+      res.writeHead(200, {
+        'Content-Type': 'application/xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600',
+      });
+      return res.end(xml);
+    }
+    if (pathname === '/og-cover.svg') {
+      const ogSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4f46e5"/>
+      <stop offset="100%" stop-color="#047857"/>
+    </linearGradient>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+  <circle cx="140" cy="110" r="180" fill="rgba(255,255,255,0.08)"/>
+  <circle cx="1070" cy="540" r="220" fill="rgba(255,255,255,0.08)"/>
+  <rect x="90" y="90" width="1020" height="450" rx="36" fill="rgba(255,255,255,0.96)"/>
+  <text x="600" y="255" text-anchor="middle" font-family="Tahoma, sans-serif" font-size="68" font-weight="800" fill="#0f172a">مدار ریاضی</text>
+  <text x="600" y="335" text-anchor="middle" font-family="Tahoma, sans-serif" font-size="34" font-weight="700" fill="#4f46e5">آموزش مفهومی، بانک ۹۱۷ سوال و آزمایشگاه تعاملی ریاضی</text>
+  <text x="600" y="405" text-anchor="middle" font-family="Tahoma, sans-serif" font-size="26" fill="#334155">پایه‌های هفتم، هشتم و نهم • دسترسی آنلاین و اپلیکیشن اندروید ریاضی‌آموز</text>
+  <text x="600" y="480" text-anchor="middle" font-family="Tahoma, sans-serif" font-size="22" font-weight="700" fill="#047857">riazi.cringeworld.ir</text>
+</svg>`;
+      res.writeHead(200, {
+        'Content-Type': 'image/svg+xml; charset=utf-8',
+        'Cache-Control': 'public, max-age=86400',
+      });
+      return res.end(ogSvg);
+    }
     if (isStudentAppRoute(normalizedPath)) {
+      recordSiteVisit(req);
       return serveStatic(res, path.join(PUBLIC_DIR, 'index.html'));
     }
     if (normalizedPath === '/teacher' || normalizedPath === '/teacher.html') {
+      res.setHeader('X-Robots-Tag', 'noindex, nofollow');
       return serveStatic(res, path.join(PUBLIC_DIR, 'teacher.html'));
     }
     if (

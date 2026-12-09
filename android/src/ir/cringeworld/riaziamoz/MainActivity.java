@@ -275,6 +275,9 @@ public class MainActivity extends Activity {
         topBar.addView(themeBtn);
         root.addView(topBar);
 
+        // Multi-Subject Bar: ریاضی (active) | فیزیک (🔒 به‌زودی) | شیمی (🔒 به‌زودی)
+        root.addView(buildSubjectBar());
+
         // Main Content Container
         contentContainer = new FrameLayout(this);
         contentContainer.setLayoutParams(new LinearLayout.LayoutParams(
@@ -313,6 +316,95 @@ public class MainActivity extends Activity {
         }
 
         setContentView(root);
+    }
+
+    private LinearLayout buildSubjectBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setBackgroundColor(Fa.C_SURFACE);
+        bar.setPadding(Fa.dp(this, 10), Fa.dp(this, 6), Fa.dp(this, 10), Fa.dp(this, 6));
+
+        // 1. Active Math pill
+        LinearLayout mathPill = new LinearLayout(this);
+        mathPill.setOrientation(LinearLayout.HORIZONTAL);
+        mathPill.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+        mathPill.setGravity(Gravity.CENTER);
+        mathPill.setPadding(Fa.dp(this, 12), Fa.dp(this, 6), Fa.dp(this, 12), Fa.dp(this, 6));
+        mathPill.setBackground(Fa.roundBg(Fa.C_INDIGO, Color.TRANSPARENT, 0, Fa.dp(this, 12)));
+        LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(0, Fa.dp(this, 36), 1f);
+        mLp.setMarginEnd(Fa.dp(this, 6));
+        mathPill.setLayoutParams(mLp);
+        TextView mathTv = Fa.makeText(this, "ریاضی", 12.6f, Color.WHITE, true);
+        mathTv.setGravity(Gravity.CENTER);
+        mathPill.addView(mathTv);
+        bar.addView(mathPill);
+
+        // 2 & 3. Coming-Soon Locked Subjects (lightly frosted/blurred text + crisp lock & به‌زودی badge)
+        String[][] lockedSubjects = {
+                {"فیزیک", "بخش فیزیک متوسطه اول به‌زودی با درسنامه، تمرین و آزمایشگاه تعاملی اضافه می‌شود!"},
+                {"شیمی", "بخش شیمی متوسطه اول به‌زودی با درسنامه، تمرین و آزمایشگاه تعاملی اضافه می‌شود!"}
+        };
+        for (int i = 0; i < lockedSubjects.length; i++) {
+            final String sName = lockedSubjects[i][0];
+            final String sMsg = lockedSubjects[i][1];
+
+            LinearLayout pill = new LinearLayout(this);
+            pill.setOrientation(LinearLayout.HORIZONTAL);
+            pill.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            pill.setGravity(Gravity.CENTER);
+            pill.setPadding(Fa.dp(this, 6), Fa.dp(this, 4), Fa.dp(this, 6), Fa.dp(this, 4));
+            pill.setBackground(Fa.rippleBg(Fa.C_SLATE_SOFT, Fa.C_BORDER, Fa.dp(this, 1), Fa.dp(this, 12)));
+            LinearLayout.LayoutParams pLp = new LinearLayout.LayoutParams(0, Fa.dp(this, 36), 1f);
+            if (i == 0) pLp.setMarginEnd(Fa.dp(this, 6));
+            pill.setLayoutParams(pLp);
+
+            // Lightly frosted/blurred subject label (text remains clearly readable!)
+            TextView lbl = Fa.makeText(this, sName, 12.2f, Fa.C_MUTED, true);
+            lbl.setAlpha(0.68f);
+            lbl.setLayerType(View.LAYER_TYPE_SOFTWARE, null);
+            lbl.getPaint().setMaskFilter(new android.graphics.BlurMaskFilter(1.1f, android.graphics.BlurMaskFilter.Blur.NORMAL));
+            LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lLp.setMarginEnd(Fa.dp(this, 4));
+            lbl.setLayoutParams(lLp);
+
+            // Crisp unblurred lock icon + «به‌زودی» badge
+            LinearLayout badge = new LinearLayout(this);
+            badge.setOrientation(LinearLayout.HORIZONTAL);
+            badge.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
+            badge.setGravity(Gravity.CENTER_VERTICAL);
+            badge.setPadding(Fa.dp(this, 5), Fa.dp(this, 2), Fa.dp(this, 5), Fa.dp(this, 2));
+            badge.setBackground(Fa.roundBg(Fa.C_AMBER_SOFT, Color.TRANSPARENT, 0, Fa.dp(this, 99)));
+
+            ImageView lockIco = new ImageView(this);
+            lockIco.setImageDrawable(Icons.of(this, Icons.LOCK, Fa.C_AMBER, 11f));
+            LinearLayout.LayoutParams liLp = new LinearLayout.LayoutParams(Fa.dp(this, 11), Fa.dp(this, 11));
+            liLp.setMarginEnd(Fa.dp(this, 2));
+            lockIco.setLayoutParams(liLp);
+
+            TextView soonTv = Fa.makeText(this, "به‌زودی", 9.6f, Fa.C_AMBER, true);
+            soonTv.setMaxLines(1);
+
+            badge.addView(lockIco);
+            badge.addView(soonTv);
+
+            pill.addView(lbl);
+            pill.addView(badge);
+            pill.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { Fa.toast(MainActivity.this, sMsg); }
+            });
+            bar.addView(pill);
+        }
+
+        LinearLayout wrap = new LinearLayout(this);
+        wrap.setOrientation(LinearLayout.VERTICAL);
+        wrap.addView(bar);
+        View hairline = new View(this);
+        hairline.setBackgroundColor(Fa.C_BORDER);
+        wrap.addView(hairline, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Fa.dp(this, 1)));
+        return wrap;
     }
 
     private void initSubViews() {

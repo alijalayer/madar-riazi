@@ -226,6 +226,7 @@
         <button type="button" class="tab-btn" data-tab="questions">سوالات و کلید پاسخ درست</button>
         <button type="button" class="tab-btn" data-tab="lesson">درسنامه و ویس معلم</button>
         <button type="button" class="tab-btn" data-tab="students">مدیریت دانش‌آموزان</button>
+        <button type="button" class="tab-btn" data-tab="logins">آخرین ورود و آمار سایت</button>
       </div>
 
       <!-- Tab 1: Monitor -->
@@ -248,6 +249,11 @@
             <option value="entered">در حال حل</option>
             <option value="uploaded">دارای برگه ارسالی</option>
             <option value="pending">وارد نشده</option>
+          </select>
+          <select id="monitor-sort" class="select monitor-filter-select" aria-label="مرتب‌سازی حروفی">
+            <option value="default">مرتب‌سازی: پیش‌فرض</option>
+            <option value="asc">حروف الفبا: الف تا ی</option>
+            <option value="desc">حروف الفبا: ی تا الف</option>
           </select>
         </div>
         <div class="table-wrap">
@@ -332,7 +338,14 @@
         </form>
 
         <hr class="section-divider" />
-        <h4 class="section-subheading">سوالات و کلید پاسخ‌های ثبت‌شده</h4>
+        <div class="section-head-row" style="margin-bottom:10px;">
+          <h4 class="section-subheading" style="margin:0;">سوالات و کلید پاسخ‌های ثبت‌شده</h4>
+          <select id="questions-sort" class="select monitor-filter-select" aria-label="مرتب‌سازی سوالات">
+            <option value="default">مرتب‌سازی: پیش‌فرض</option>
+            <option value="asc">حروف الفبا: الف تا ی</option>
+            <option value="desc">حروف الفبا: ی تا الف</option>
+          </select>
+        </div>
         <div id="questions-manage-list" class="form-grid"></div>
       </div>
 
@@ -390,8 +403,70 @@
           </div>
         </form>
         <hr class="section-divider" />
-        <h4 class="section-subheading">لیست فعلی دانش‌آموزان کلاس</h4>
+        <div class="section-head-row" style="margin-bottom:10px;">
+          <h4 class="section-subheading" style="margin:0;">لیست فعلی دانش‌آموزان کلاس</h4>
+          <select id="students-sort" class="select monitor-filter-select" aria-label="مرتب‌سازی دانش‌آموزان">
+            <option value="default">مرتب‌سازی: پیش‌فرض</option>
+            <option value="asc">حروف الفبا: الف تا ی</option>
+            <option value="desc">حروف الفبا: ی تا الف</option>
+          </select>
+        </div>
         <div id="students-manage-list" style="display:flex; flex-wrap:wrap; gap:8px;"></div>
+      </div>
+
+      <!-- Tab 5: Student Profile Logins & Live Site Analytics -->
+      <div id="tab-logins" class="card hidden">
+        <div class="section-head-row" style="margin-bottom:14px;">
+          <h3 class="section-heading">آخرین ورود دانش‌آموزان به پروفایل و آمار سایت</h3>
+          <button type="button" id="refresh-activity-btn" class="btn btn-outline btn-sm">بروزرسانی آمار</button>
+        </div>
+        <div class="stats-grid" style="margin-bottom:16px;">
+          <div class="stat-box">
+            <div class="stat-value" id="act-today-visits" style="color:var(--indigo);">۰</div>
+            <div class="stat-label">بازدید امروز سایت</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-value" id="act-total-visits" style="color:var(--primary);">۰</div>
+            <div class="stat-label">کل بازدیدهای سایت</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-value" id="act-online-now" style="color:var(--success);">۱</div>
+            <div class="stat-label">کاربران آنلاین (۱۵ دقیقه اخیر)</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-value" id="act-logged-in" style="color:var(--warning);">۰</div>
+            <div class="stat-label">دانش‌آموزان واردشده به پروفایل</div>
+          </div>
+        </div>
+        <div class="search-box" style="margin-bottom:14px;">
+          <input id="activity-search" type="search" class="input" placeholder="جستجوی نام دانش‌آموز یا کلاس..." autocomplete="off" />
+          <select id="activity-filter" class="select monitor-filter-select">
+            <option value="all">همه دانش‌آموزان</option>
+            <option value="logged">وارد شده به پروفایل</option>
+            <option value="today">فعال در ۲۴ ساعت اخیر</option>
+            <option value="never">هنوز وارد نشده</option>
+          </select>
+          <select id="activity-sort" class="select monitor-filter-select" aria-label="مرتب‌سازی حروفی ورودها">
+            <option value="default">مرتب‌سازی: جدیدترین ورود</option>
+            <option value="asc">حروف الفبا: الف تا ی</option>
+            <option value="desc">حروف الفبا: ی تا الف</option>
+          </select>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>نام و نام خانوادگی</th>
+                <th>مدرسه و کلاس</th>
+                <th>آخرین ورود به پروفایل</th>
+                <th>آخرین فعالیت (وب/اپ)</th>
+                <th>دفعات ورود</th>
+                <th>وضعیت</th>
+              </tr>
+            </thead>
+            <tbody id="activity-tbody"></tbody>
+          </table>
+        </div>
       </div>
     </section>
   </main>
@@ -477,7 +552,7 @@
     </div>
   </footer>
 
-  <script src="/teacher.js?v=21"></script>
+  <script src="/teacher.js?v=23"></script>
   <script>
     (function () {
       const toggleBtn = document.getElementById('toggle-colleagues-btn');

@@ -1305,18 +1305,39 @@
     syncLessonEditorFromSession();
   }
 
+  const faCollator = typeof Intl !== 'undefined' && Intl.Collator
+    ? new Intl.Collator('fa', { sensitivity: 'base', numeric: true })
+    : null;
+
+  function sortByPersianText(items, getText, mode) {
+    if (mode !== 'asc' && mode !== 'desc') return items;
+    const copy = items.slice();
+    copy.sort((a, b) => {
+      const ta = String(getText(a) || '').replace(/ك/g, 'ک').replace(/ي/g, 'ی').trim();
+      const tb = String(getText(b) || '').replace(/ك/g, 'ک').replace(/ي/g, 'ی').trim();
+      const cmp = faCollator ? faCollator.compare(ta, tb) : ta.localeCompare(tb, 'fa');
+      return mode === 'desc' ? -cmp : cmp;
+    });
+    return copy;
+  }
+
   function renderMonitorTable() {
     const query = els.monitorSearch ? normalizePersian(els.monitorSearch.value) : '';
     const filterMode = els.monitorFilter ? els.monitorFilter.value : 'all';
+    const sortMode = (document.getElementById('monitor-sort') || {}).value || 'default';
 
-    const filtered = state.students.filter((st) => {
-      if (query && !normalizePersian(st.full_name).includes(query)) return false;
-      if (filterMode === 'submitted') return Boolean(st.submitted_at);
-      if (filterMode === 'entered') return Boolean(st.entered_at && !st.submitted_at);
-      if (filterMode === 'uploaded') return (st.uploads || []).length > 0;
-      if (filterMode === 'pending') return !st.entered_at && !st.submitted_at;
-      return true;
-    });
+    const filtered = sortByPersianText(
+      state.students.filter((st) => {
+        if (query && !normalizePersian(st.full_name).includes(query)) return false;
+        if (filterMode === 'submitted') return Boolean(st.submitted_at);
+        if (filterMode === 'entered') return Boolean(st.entered_at && !st.submitted_at);
+        if (filterMode === 'uploaded') return (st.uploads || []).length > 0;
+        if (filterMode === 'pending') return !st.entered_at && !st.submitted_at;
+        return true;
+      }),
+      (st) => st.full_name,
+      sortMode
+    );
 
     if (filtered.length === 0) {
       els.monitorTbody.innerHTML =
@@ -1414,13 +1435,16 @@
   }
 
   function renderStudentsManage() {
+    const sortMode = (document.getElementById('students-sort') || {}).value || 'default';
+    const orderedStudents = sortByPersianText(state.students, (st) => st.full_name, sortMode);
+
     els.qTarget.innerHTML =
       '<option value="">همه دانش‌آموزان این کلاس</option>' +
-      state.students
+      orderedStudents
         .map((st) => `<option value="${st.id}">${escapeHtml(st.full_name)}</option>`)
         .join('');
 
-    els.studentsManageList.innerHTML = state.students
+    els.studentsManageList.innerHTML = orderedStudents
       .map(
         (st) => `
           <span class="badge badge-neutral" style="padding:6px 10px; font-size:0.85rem;">
@@ -1439,9 +1463,15 @@
     }
 
     const studentNameMap = new Map(state.students.map((s) => [s.id, s.full_name]));
+    const qSortMode = (document.getElementById('questions-sort') || {}).value || 'default';
+    const sortedQuestions = sortByPersianText(
+      state.questions,
+      (q) => (q.target_student_id ? (studentNameMap.get(q.target_student_id) || '') + ' ' : '') + (q.prompt || q.text || ''),
+      qSortMode
+    );
     const visibleLimit = 60;
-    const shownQuestions = state.questions.slice(0, visibleLimit);
-    const hiddenCount = Math.max(0, state.questions.length - visibleLimit);
+    const shownQuestions = sortedQuestions.slice(0, visibleLimit);
+    const hiddenCount = Math.max(0, sortedQuestions.length - visibleLimit);
 
     const listHtml = shownQuestions
       .map((q, idx) => {
@@ -1895,10 +1925,13 @@
       document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       const target = btn.dataset.tab;
-      ['monitor', 'questions', 'lesson', 'students'].forEach((t) => {
+      ['monitor', 'questions', 'lesson', 'students', 'logins'].forEach((t) => {
         const panel = document.getElementById(`tab-${t}`);
         if (panel) panel.classList.toggle('hidden', t !== target);
       });
+      if (target === 'logins') {
+        loadTeacherActivity();
+      }
     });
   });
 
@@ -1928,6 +1961,122 @@
       loadOverview();
     });
   }
+
+  // ==================== STUDENT LOGINS & SITE ANALYTICS TAB ====================
+  let teacherActivityCache = { stats: null, accounts: [] };
+
+  function toFaDigits(v) {
+    return String(v ?? '').replace(/\d/g, (d) => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+  }
+
+  function fmtJalaliDateTime(iso) {
+    if (!iso) return '—';
+    try {
+      const d = new Date(iso);
+      if (Number.isNaN(d.getTime())) return '—';
+      return new Intl.DateTimeFormat('fa-IR', {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZone: 'Asia/Tehran',
+      }).format(d);
+    } catch {
+      return iso;
+    }
+  }
+
+  function renderTeacherActivityTable() {
+    const tbody = document.getElementById('activity-tbody');
+    if (!tbody) return;
+    const q = String((document.getElementById('activity-search') || {}).value || '').trim().toLowerCase();
+    const flt = String((document.getElementById('activity-filter') || {}).value || 'all');
+    const actSort = String((document.getElementById('activity-sort') || {}).value || 'default');
+    const nowMs = Date.now();
+    const list = sortByPersianText(
+      (teacherActivityCache.accounts || []).filter((a) => {
+        const lastIso = a.last_seen_at || a.last_login_at;
+        const lastMs = lastIso ? new Date(lastIso).getTime() : 0;
+        const is24h = lastMs > 0 && nowMs - lastMs <= 24 * 60 * 60 * 1000;
+        if (flt === 'logged' && !lastIso) return false;
+        if (flt === 'today' && !is24h) return false;
+        if (flt === 'never' && lastIso) return false;
+        if (q) {
+          const hay = `${a.full_name || ''} ${a.class_code || ''} ${a.school_short_name || ''} ${a.school_name || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      }),
+      (a) => a.full_name,
+      actSort
+    );
+
+    if (!list.length) {
+      tbody.innerHTML = '<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px;">موردی با این فیلتر یافت نشد.</td></tr>';
+      return;
+    }
+
+    tbody.innerHTML = list
+      .map((a) => {
+        const lastIso = a.last_seen_at || a.last_login_at;
+        const lastMs = lastIso ? new Date(lastIso).getTime() : 0;
+        const diffMin = lastMs > 0 ? Math.floor((nowMs - lastMs) / 60000) : Infinity;
+        let badge = '<span class="badge badge-muted">هنوز وارد نشده</span>';
+        if (diffMin <= 15) {
+          badge = '<span class="badge badge-success">آنلاین اخیر</span>';
+        } else if (diffMin <= 24 * 60) {
+          badge = '<span class="badge badge-primary">فعال ۲۴ ساعت اخیر</span>';
+        } else if (lastIso) {
+          badge = '<span class="badge badge-warning">وارد شده</span>';
+        }
+        const schoolLabel = escapeHtml(a.school_short_name || a.school_name || '');
+        return `<tr>
+          <td><strong>${escapeHtml(a.full_name || '')}</strong></td>
+          <td>${schoolLabel} • پایه ${toFaDigits(a.grade || '')} (${toFaDigits(a.class_code || '')})</td>
+          <td dir="rtl">${fmtJalaliDateTime(a.last_login_at)}</td>
+          <td dir="rtl">${fmtJalaliDateTime(a.last_seen_at || a.last_login_at)}</td>
+          <td>${toFaDigits(a.login_count || 0)} بار</td>
+          <td>${badge}</td>
+        </tr>`;
+      })
+      .join('');
+  }
+
+  async function loadTeacherActivity() {
+    try {
+      const res = await fetch('/api/teacher/activity', { cache: 'no-store' });
+      if (res.status === 401) return checkAuth();
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return;
+      teacherActivityCache = { stats: data.stats || {}, accounts: data.accounts || [] };
+      const s = teacherActivityCache.stats;
+      const setV = (id, v) => {
+        const el = document.getElementById(id);
+        if (el) el.textContent = toFaDigits(v);
+      };
+      setV('act-today-visits', s.today_visits || 0);
+      setV('act-total-visits', s.total_visits || 0);
+      setV('act-online-now', s.online_now || 1);
+      setV('act-logged-in', `${s.students_logged_in || 0} / ${s.total_students || 0}`);
+      renderTeacherActivityTable();
+    } catch {}
+  }
+
+  const refreshActBtn = document.getElementById('refresh-activity-btn');
+  if (refreshActBtn) refreshActBtn.addEventListener('click', loadTeacherActivity);
+  const actSearchEl = document.getElementById('activity-search');
+  if (actSearchEl) actSearchEl.addEventListener('input', renderTeacherActivityTable);
+  const actFilterEl = document.getElementById('activity-filter');
+  if (actFilterEl) actFilterEl.addEventListener('change', renderTeacherActivityTable);
+  const actSortEl = document.getElementById('activity-sort');
+  if (actSortEl) actSortEl.addEventListener('change', renderTeacherActivityTable);
+  const monSortEl = document.getElementById('monitor-sort');
+  if (monSortEl) monSortEl.addEventListener('change', renderMonitorTable);
+  const stuSortEl = document.getElementById('students-sort');
+  if (stuSortEl) stuSortEl.addEventListener('change', renderStudentsManage);
+  const qSortEl = document.getElementById('questions-sort');
+  if (qSortEl) qSortEl.addEventListener('change', renderQuestionsManage);
 
   if (els.monitorSearch) {
     els.monitorSearch.addEventListener('input', renderMonitorTable);

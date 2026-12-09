@@ -1128,12 +1128,1031 @@
     );
   }
 
+  // ==========================================================================
+  // 5) NEW INTERACTIVE LABS FOR ALL 26 CHAPTERS (13 NEW LAB TYPES)
+  // ==========================================================================
+
+  function fmtDec(n, digits = 2) {
+    if (!Number.isFinite(n)) return '—';
+    const rounded = Math.abs(n - Math.round(n)) < 1e-9 ? String(Math.round(n)) : Number(n.toFixed(digits)).toString();
+    return fa(rounded.replace('-', '−').replace('.', '٫'));
+  }
+
+  // 5.1) problem-solving: Pattern & strategy explorer + guess-and-check
+  function renderProblemSolvingLab(stage, ch) {
+    renderTabs(
+      stage,
+      `آزمایشگاه راهبردهای حل مسئله (${ch?.gradeLabel || 'پایه هفتم'} — ${ch?.title || ''})`,
+      'الگوهای عددی (مثلثی، مربعی، فیبوناچی و حسابی) را بساز و راهبرد حدس و آزمایش را تمرین کن.',
+      [
+        {
+          id: 'patterns',
+          icon: '🔢',
+          label: 'الگوساز عددی و هندسی',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">کاوشگر الگوهای عددی و شکل‌های مرحله‌ای</h4>
+              <p class="muted" style="margin:0 0 12px; font-size:0.86rem;">نوع الگو و شماره جمله (n) را انتخاب کن تا دنباله، رابطه عمومی و نمایش تصویری آن رسم شود.</p>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(170px,1fr)); gap:12px;">
+                <label class="field"><span>نوع الگو</span>
+                  <select id="ps-type">
+                    <option value="tri">اعداد مثلثی: n(n+1)/2</option>
+                    <option value="sq">اعداد مربعی: n²</option>
+                    <option value="fib">دنباله فیبوناچی</option>
+                    <option value="arith">الگوی خطی: 3n + 1</option>
+                  </select>
+                </label>
+                <label class="field"><span>تعداد جمله‌ها (n): <strong id="ps-nv">۶</strong></span><input id="ps-n" type="range" min="1" max="10" value="6" /></label>
+              </div>
+              <div id="ps-out" style="margin-top:14px;"></div>
+              <div id="ps-steps"></div>
+            `;
+            const update = () => {
+              const type = box.querySelector('#ps-type').value;
+              const n = Number(box.querySelector('#ps-n').value);
+              box.querySelector('#ps-nv').textContent = fa(n);
+              const seq = [];
+              let formula = '';
+              let desc = '';
+              if (type === 'tri') {
+                formula = 'aₙ = n(n + 1) ÷ 2';
+                desc = 'هر جمله از جمع اعداد طبیعی ۱ تا n به‌دست می‌آید (تعداد نقطه‌های مثلث).';
+                for (let i = 1; i <= n; i++) seq.push((i * (i + 1)) / 2);
+              } else if (type === 'sq') {
+                formula = 'aₙ = n²';
+                desc = 'هر جمله مربع شماره مرحله است و اختلاف جمله‌های متوالی اعداد فرد (۳، ۵، ۷، ...) است.';
+                for (let i = 1; i <= n; i++) seq.push(i * i);
+              } else if (type === 'fib') {
+                formula = 'aₙ = aₙ₋₁ + aₙ₋₂';
+                desc = 'از جمله سوم به بعد، هر جمله برابر مجموع دو جمله قبلی است.';
+                for (let i = 1; i <= n; i++) seq.push(i <= 2 ? 1 : seq[i - 2] + seq[i - 3]);
+              } else {
+                formula = 'aₙ = 3n + 1';
+                desc = 'الگوی خطی با قدرنسبت ثابت ۳ (در هر مرحله ۳ واحد اضافه می‌شود).';
+                for (let i = 1; i <= n; i++) seq.push(3 * i + 1);
+              }
+              const nth = seq[seq.length - 1];
+              const maxVal = Math.max(...seq, 1);
+              const barW = Math.floor(300 / Math.max(seq.length, 1));
+              const bars = seq.map((v, idx) => {
+                const h = Math.max(12, Math.round((v / maxVal) * 110));
+                const x = 30 + idx * barW + 4;
+                const y = 140 - h;
+                return `<rect x="${x}" y="${y}" width="${Math.max(12, barW - 8)}" height="${h}" rx="5" fill="${idx === seq.length - 1 ? '#059669' : '#4f46e5'}" opacity="0.88"/>
+                  <text x="${x + Math.max(12, barW - 8) / 2}" y="${y - 5}" text-anchor="middle" font-size="11" font-weight="800" fill="#1e293b">${fa(v)}</text>
+                  <text x="${x + Math.max(12, barW - 8) / 2}" y="156" text-anchor="middle" font-size="10" fill="#64748b">${fa(idx + 1)}</text>`;
+              }).join('');
+              box.querySelector('#ps-out').innerHTML = `
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                  ${seq.map((v, i) => `<span class="chip ${i === seq.length - 1 ? 'chip-emerald' : 'chip-indigo'}">جمله ${fa(i + 1)}: <strong>${fa(v)}</strong></span>`).join('')}
+                </div>
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:10px; text-align:center;" dir="ltr">
+                  <svg viewBox="0 0 360 170" style="width:100%; max-width:420px; height:auto;">
+                    <line x1="24" y1="140" x2="342" y2="140" stroke="#94a3b8" stroke-width="1.5"/>
+                    ${bars}
+                  </svg>
+                </div>
+              `;
+              box.querySelector('#ps-steps').innerHTML = stepsBox('تحلیل الگو و جمله عمومی', [
+                `<strong>رابطه الگو:</strong> <span dir="ltr" style="font-weight:800; color:var(--indigo);">${formula}</span>`,
+                `<strong>قاعده رشد:</strong> ${desc}`,
+                `<strong>مقدار جمله ${fa(n)}ام:</strong> <strong style="color:var(--emerald);">${fa(nth)}</strong> ✓`,
+              ]);
+            };
+            box.querySelector('#ps-type').addEventListener('change', update);
+            box.querySelector('#ps-n').addEventListener('input', update);
+            update();
+          },
+        },
+        {
+          id: 'guess-check',
+          icon: '🎯',
+          label: 'راهبرد حدس و آزمایش',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">آزمایشگاه حدس و آزمایش (مسئله دو عدد با جمع و ضرب معلوم)</h4>
+              <p class="muted" style="margin:0 0 12px; font-size:0.86rem;">دو عدد پیدا کن که جمع آن‌ها برابر S و ضرب آن‌ها برابر P باشد. حدس اول را تنظیم کن تا سیستم حدس تو را بررسی کند.</p>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px;">
+                <label class="field"><span>جمع هدف (S)</span><input id="gc-s" type="number" value="15" min="2" max="50" /></label>
+                <label class="field"><span>ضرب هدف (P)</span><input id="gc-p" type="number" value="56" min="1" max="600" /></label>
+                <label class="field"><span>حدس عدد اول (x): <strong id="gc-xv">۶</strong></span><input id="gc-x" type="range" min="1" max="25" value="6" /></label>
+              </div>
+              <div id="gc-out" style="margin-top:14px;"></div>
+            `;
+            const update = () => {
+              const s = Math.max(2, Math.round(parseStrictNum(box.querySelector('#gc-s').value) || 15));
+              const p = Math.max(1, Math.round(parseStrictNum(box.querySelector('#gc-p').value) || 56));
+              const slider = box.querySelector('#gc-x');
+              slider.max = String(Math.max(1, s - 1));
+              const x = Math.min(s - 1, Math.max(1, Number(slider.value)));
+              box.querySelector('#gc-xv').textContent = fa(x);
+              const y = s - x;
+              const prod = x * y;
+              const diff = prod - p;
+              const status = diff === 0
+                ? `<strong style="color:var(--emerald);">آفرین! حدس دقیقاً درست است: ${fa(x)} و ${fa(y)} ✓</strong>`
+                : diff < 0
+                  ? `<strong style="color:#d97706;">حاصل‌ضرب (${fa(prod)}) از هدف (${fa(p)}) کمتر است؛ دو عدد را به هم نزدیک‌تر کن!</strong>`
+                  : `<strong style="color:#dc2626;">حاصل‌ضرب (${fa(prod)}) از هدف (${fa(p)}) بیشتر است؛ دو عدد را از هم دورتر کن!</strong>`;
+              box.querySelector('#gc-out').innerHTML = stepsBox('جدول بررسی حدس و آزمایش', [
+                `<strong>حدس فعلی:</strong> عدد اول = ${fa(x)} ← پس عدد دوم = ${fa(s)} − ${fa(x)} = <strong>${fa(y)}</strong>`,
+                `<strong>آزمایش ضرب:</strong> ${fa(x)} × ${fa(y)} = <strong>${fa(prod)}</strong> (هدف: ${fa(p)})`,
+                `<strong>نتیجه آزمایش:</strong> ${status}`,
+              ]);
+            };
+            box.querySelectorAll('input').forEach((el) => el.addEventListener('input', update));
+            update();
+          },
+        },
+      ]
+    );
+  }
+
+  // 5.2) integers-line: Interactive integer number line (a + b, a - b, |x|, SVG jumps)
+  function renderIntegersLineLab(stage, ch) {
+    renderTabs(
+      stage,
+      `آزمایشگاه محور اعداد صحیح (${ch?.gradeLabel || 'پایه هفتم'} — ${ch?.title || ''})`,
+      'جمع و تفریق اعداد صحیح، قرینه و قدرمطلق را با پرش‌های زنده روی محور اعداد ببین.',
+      [
+        {
+          id: 'ops',
+          icon: '📏',
+          label: 'جمع و تفریق روی محور (SVG)',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">شبیه‌ساز حرکت روی محور اعداد صحیح</h4>
+              <p class="muted" style="margin:0 0 12px; font-size:0.86rem;">عدد شروع (a)، عملگر و حرکت دوم (b) را تغییر بده تا پرش روی محور رسم شود.</p>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px;">
+                <label class="field"><span>عدد اول (a): <strong id="il-av">−۳</strong></span><input id="il-a" type="range" min="-8" max="8" value="-3" /></label>
+                <label class="field"><span>عملگر</span>
+                  <select id="il-op">
+                    <option value="+">جمع (a + b)</option>
+                    <option value="-">تفریق (a − b)</option>
+                  </select>
+                </label>
+                <label class="field"><span>عدد دوم (b): <strong id="il-bv">۵</strong></span><input id="il-b" type="range" min="-8" max="8" value="5" /></label>
+              </div>
+              <div id="il-svg" style="margin-top:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:12px; text-align:center;" dir="ltr"></div>
+              <div id="il-steps"></div>
+            `;
+            const update = () => {
+              const a = Number(box.querySelector('#il-a').value);
+              const b = Number(box.querySelector('#il-b').value);
+              const op = box.querySelector('#il-op').value;
+              const move = op === '+' ? b : -b;
+              const res = a + move;
+              const fmtS = (v) => (v < 0 ? `−${fa(Math.abs(v))}` : v > 0 ? `+${fa(v)}` : '۰');
+              box.querySelector('#il-av').textContent = fmtS(a);
+              box.querySelector('#il-bv').textContent = fmtS(b);
+
+              const minV = Math.min(-10, a - 1, res - 1);
+              const maxV = Math.max(10, a + 1, res + 1);
+              const toX = (v) => 24 + ((v - minV) / (maxV - minV)) * 392;
+              const x0 = toX(0), xa = toX(a), xr = toX(res);
+              const ticks = [];
+              for (let v = minV; v <= maxV; v++) {
+                const x = toX(v);
+                if (v % 2 === 0 || v === 0 || v === a || v === res) {
+                  ticks.push(`<line x1="${x.toFixed(1)}" y1="92" x2="${x.toFixed(1)}" y2="104" stroke="${v === 0 ? '#1e293b' : '#94a3b8'}" stroke-width="${v === 0 ? 2.5 : 1.2}"/>`);
+                  ticks.push(`<text x="${x.toFixed(1)}" y="120" text-anchor="middle" font-size="10" font-weight="${v === 0 ? '800' : '600'}" fill="${v === 0 ? '#1e293b' : '#64748b'}">${v < 0 ? '−' + fa(Math.abs(v)) : fa(v)}</text>`);
+                }
+              }
+              const mid1 = (x0 + xa) / 2;
+              const mid2 = (xa + xr) / 2;
+              box.querySelector('#il-svg').innerHTML = `
+                <svg viewBox="0 0 440 140" style="width:100%; max-width:520px; height:auto;">
+                  <line x1="16" y1="98" x2="424" y2="98" stroke="#475569" stroke-width="2.5"/>
+                  ${ticks.join('')}
+                  <path d="M ${x0.toFixed(1)} 95 Q ${mid1.toFixed(1)} 52 ${xa.toFixed(1)} 95" fill="none" stroke="#4f46e5" stroke-width="2.8"/>
+                  <path d="M ${xa.toFixed(1)} 92 Q ${mid2.toFixed(1)} 20 ${xr.toFixed(1)} 92" fill="none" stroke="#059669" stroke-width="3" stroke-dasharray="6 3"/>
+                  <circle cx="${xa.toFixed(1)}" cy="98" r="5" fill="#4f46e5"/>
+                  <circle cx="${xr.toFixed(1)}" cy="98" r="6" fill="#059669"/>
+                  <text x="${mid1.toFixed(1)}" y="58" text-anchor="middle" font-size="11" font-weight="800" fill="#4f46e5">a = ${fmtS(a)}</text>
+                  <text x="${mid2.toFixed(1)}" y="24" text-anchor="middle" font-size="11" font-weight="800" fill="#059669">${move >= 0 ? '→ ' : '← '}${fmtS(move)}</text>
+                </svg>
+              `;
+              const steps = [
+                `<strong>گام ۱ (شروع از مبدأ ۰):</strong> به اندازه ${fmtS(a)} حرکت می‌کنیم و به نقطه <strong>${fmtS(a)}</strong> می‌رسیم.`,
+                op === '-'
+                  ? `<strong>گام ۲ (تبدیل تفریق به جمع قرینه):</strong> تفریق (${fmtS(b)}) یعنی جمع با قرینه آن (${fmtS(-b)}) ← حرکت به سمت ${move >= 0 ? 'راست (+)' : 'چپ (−)'}.`
+                  : `<strong>گام ۲ (حرکت دوم):</strong> از ${fmtS(a)} به اندازه ${fmtS(move)} به سمت ${move >= 0 ? 'راست' : 'چپ'} می‌رویم.`,
+                `<strong>نتیجه نهایی:</strong> (${fmtS(a)}) ${op === '+' ? '+' : '−'} (${fmtS(b)}) = <strong style="color:var(--emerald);">${fmtS(res)}</strong> &nbsp;|&nbsp; قدرمطلق نتیجه: <strong>|${fmtS(res)}| = ${fa(Math.abs(res))}</strong> ✓`,
+              ];
+              box.querySelector('#il-steps').innerHTML = stepsBox('توضیح گام‌به‌گام محور اعداد', steps);
+            };
+            box.querySelectorAll('input,select').forEach((el) => el.addEventListener('input', update));
+            box.querySelector('#il-op').addEventListener('change', update);
+            update();
+          },
+        },
+      ]
+    );
+  }
+
+  // 5.3) algebra-balance: Equation balance (ax + b = c) & algebraic identity expander
+  function renderAlgebraBalanceLab(stage, ch) {
+    renderTabs(
+      stage,
+      `آزمایشگاه جبر، ترازو و اتحادها (${ch?.gradeLabel || 'پایه هفتم/نهم'} — ${ch?.title || ''})`,
+      'معادله خطی ax + b = c را روی ترازوی دوکفه حل کن و اتحادهای مربع دوجمله‌ای و مزدوج را گام‌به‌گام باز کن.',
+      [
+        {
+          id: 'balance',
+          icon: '⚖️',
+          label: 'ترازوی معادله ax + b = c',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">حل گام‌به‌گام معادله خطی با ترازو</h4>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px;">
+                <label class="field"><span>ضریب a (≠ ۰)</span><input id="ab-a" type="number" value="3" min="-15" max="15" /></label>
+                <label class="field"><span>عدد ثابت b</span><input id="ab-b" type="number" value="-7" min="-40" max="40" /></label>
+                <label class="field"><span>سمت راست c</span><input id="ab-c" type="number" value="14" min="-40" max="40" /></label>
+              </div>
+              <div id="ab-out" style="margin-top:14px;"></div>
+            `;
+            const update = () => {
+              const a = parseStrictNum(box.querySelector('#ab-a').value);
+              const b = parseStrictNum(box.querySelector('#ab-b').value);
+              const c = parseStrictNum(box.querySelector('#ab-c').value);
+              if (!Number.isFinite(a) || !Number.isFinite(b) || !Number.isFinite(c) || a === 0) {
+                box.querySelector('#ab-out').innerHTML = warnBox('ضریب a باید عددی غیرصفر باشد.');
+                return;
+              }
+              const rhs = c - b;
+              const x = rhs / a;
+              const eqStr = `${fmtDec(a)}x ${b >= 0 ? '+ ' + fmtDec(b) : '− ' + fmtDec(Math.abs(b))} = ${fmtDec(c)}`;
+              box.querySelector('#ab-out').innerHTML = `
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:12px; text-align:center;" dir="ltr">
+                  <svg viewBox="0 0 360 120" style="width:100%; max-width:400px; height:auto;">
+                    <polygon points="180,95 162,115 198,115" fill="#4f46e5"/>
+                    <line x1="65" y1="65" x2="295" y2="65" stroke="#1e293b" stroke-width="4" stroke-linecap="round"/>
+                    <rect x="42" y="32" width="108" height="30" rx="8" fill="#eef2ff" stroke="#4f46e5" stroke-width="2"/>
+                    <rect x="210" y="32" width="108" height="30" rx="8" fill="#ecfdf5" stroke="#059669" stroke-width="2"/>
+                    <text x="96" y="51" text-anchor="middle" font-size="13" font-weight="800" fill="#1e1b4b">${fmtDec(a)}x ${b >= 0 ? '+ ' + fmtDec(b) : '− ' + fmtDec(Math.abs(b))}</text>
+                    <text x="264" y="51" text-anchor="middle" font-size="13" font-weight="800" fill="#065f46">${fmtDec(c)}</text>
+                    <text x="180" y="24" text-anchor="middle" font-size="12" font-weight="800" fill="#059669">ترازو متعادل است (=)</text>
+                  </svg>
+                </div>
+                ${stepsBox('مراحل حل معادله', [
+                  `<strong>معادله اولیه:</strong> <span dir="ltr">${eqStr}</span>`,
+                  `<strong>گام ۱ (انتقال عدد ثابت به سمت راست):</strong> <span dir="ltr">${fmtDec(a)}x = ${fmtDec(c)} ${b >= 0 ? '− ' + fmtDec(b) : '+ ' + fmtDec(Math.abs(b))} = ${fmtDec(rhs)}</span>`,
+                  `<strong>گام ۲ (تقسیم دو طرف بر ضریب x):</strong> <span dir="ltr">x = ${fmtDec(rhs)} ÷ ${fmtDec(a)} = <strong style="color:var(--emerald);">${fmtDec(x, 3)}</strong></span> ✓`,
+                ])}
+              `;
+            };
+            box.querySelectorAll('input').forEach((el) => el.addEventListener('input', update));
+            update();
+          },
+        },
+        {
+          id: 'identities',
+          icon: '✨',
+          label: 'بازکننده اتحادهای جبری',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">اتحادهای مربع دوجمله‌ای و مزدوج</h4>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px;">
+                <label class="field"><span>نوع اتحاد</span>
+                  <select id="id-type">
+                    <option value="plus">مربع مجموع: (ax + b)²</option>
+                    <option value="minus">مربع تفاضل: (ax − b)²</option>
+                    <option value="conj">مزدوج: (ax − b)(ax + b)</option>
+                  </select>
+                </label>
+                <label class="field"><span>ضریب a</span><input id="id-a" type="number" value="2" min="1" max="12" /></label>
+                <label class="field"><span>عدد b</span><input id="id-b" type="number" value="5" min="1" max="15" /></label>
+              </div>
+              <div id="id-out" style="margin-top:14px;"></div>
+            `;
+            const update = () => {
+              const type = box.querySelector('#id-type').value;
+              const a = Math.max(1, Math.round(parseStrictNum(box.querySelector('#id-a').value) || 2));
+              const b = Math.max(1, Math.round(parseStrictNum(box.querySelector('#id-b').value) || 5));
+              const a2 = a * a, ab2 = 2 * a * b, b2 = b * b;
+              const ax = a === 1 ? 'x' : `${fa(a)}x`;
+              const a2x2 = a2 === 1 ? 'x²' : `${fa(a2)}x²`;
+              let expr = '', expanded = '', rule = '';
+              if (type === 'plus') {
+                expr = `(${ax} + ${fa(b)})²`;
+                expanded = `${a2x2} + ${fa(ab2)}x + ${fa(b2)}`;
+                rule = '(اول)² + ۲(اول)(دوم) + (دوم)²';
+              } else if (type === 'minus') {
+                expr = `(${ax} − ${fa(b)})²`;
+                expanded = `${a2x2} − ${fa(ab2)}x + ${fa(b2)}`;
+                rule = '(اول)² − ۲(اول)(دوم) + (دوم)²';
+              } else {
+                expr = `(${ax} − ${fa(b)})(${ax} + ${fa(b)})`;
+                expanded = `${a2x2} − ${fa(b2)}`;
+                rule = '(اول)² − (دوم)²';
+              }
+              box.querySelector('#id-out').innerHTML = stepsBox('بسط اتحاد جبری', [
+                `<strong>قانون اتحاد:</strong> ${rule}`,
+                `<strong>عبارت ورودی:</strong> <span dir="ltr" style="font-weight:800;">${expr}</span>`,
+                `<strong>حاصل نهایی:</strong> <span dir="ltr" style="font-weight:800; color:var(--emerald); font-size:1.05rem;">${expanded}</span> ✓`,
+              ]);
+            };
+            box.querySelectorAll('input,select').forEach((el) => el.addEventListener('input', update));
+            box.querySelector('#id-type').addEventListener('change', update);
+            update();
+          },
+        },
+      ]
+    );
+  }
+
+  // 5.4) volume-surface: 3D prism, cylinder, cone, pyramid & sphere calculator + SVG
+  function renderVolumeSurfaceLab(stage, ch) {
+    renderTabs(
+      stage,
+      `آزمایشگاه حجم و مساحت حجم‌های هندسی (${ch?.gradeLabel || ''} — ${ch?.title || ''})`,
+      'حجم و مساحت کل منشور، استوانه، مخروط، هرم و کره را با اسلایدرها و شکل زنده محاسبه کن.',
+      [
+        {
+          id: 'solids',
+          icon: '🧊',
+          label: 'محاسبه‌گر حجم و مساحت ۳بعدی',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">شبیه‌ساز حجم‌های هندسی (π ≈ ۳٫۱۴)</h4>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px;">
+                <label class="field"><span>انتخاب حجم</span>
+                  <select id="vs-shape">
+                    <option value="prism">منشور مستطیلی (مکعب‌مستطیل)</option>
+                    <option value="cylinder">استوانه</option>
+                    <option value="cone">مخروط</option>
+                    <option value="pyramid">هرم با قاعده مربعی</option>
+                    <option value="sphere">کره</option>
+                  </select>
+                </label>
+                <label class="field"><span id="vs-l1">شعاع / طول (a): <strong id="vs-v1">۴</strong></span><input id="vs-p1" type="range" min="1" max="15" value="4" /></label>
+                <label class="field"><span id="vs-l2">ارتفاع (h): <strong id="vs-v2">۶</strong></span><input id="vs-p2" type="range" min="1" max="18" value="6" /></label>
+                <label class="field"><span id="vs-l3">عرض (b): <strong id="vs-v3">۳</strong></span><input id="vs-p3" type="range" min="1" max="15" value="3" /></label>
+              </div>
+              <div id="vs-svg" style="margin-top:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:12px; text-align:center;" dir="ltr"></div>
+              <div id="vs-steps"></div>
+            `;
+            const update = () => {
+              const shape = box.querySelector('#vs-shape').value;
+              const p1 = Number(box.querySelector('#vs-p1').value);
+              const p2 = Number(box.querySelector('#vs-p2').value);
+              const p3 = Number(box.querySelector('#vs-p3').value);
+              box.querySelector('#vs-v1').textContent = fa(p1);
+              box.querySelector('#vs-v2').textContent = fa(p2);
+              box.querySelector('#vs-v3').textContent = fa(p3);
+              const pi = 3.14;
+              let vol = 0, area = 0, fVol = '', fArea = '', svg = '';
+
+              if (shape === 'prism') {
+                vol = p1 * p3 * p2;
+                area = 2 * (p1 * p3 + p1 * p2 + p3 * p2);
+                fVol = `V = a × b × h = ${fa(p1)} × ${fa(p3)} × ${fa(p2)}`;
+                fArea = `S = 2(ab + ah + bh)`;
+                svg = `<svg viewBox="0 0 280 155" style="width:100%;max-width:300px;"><polygon points="65,50 175,50 215,25 105,25" fill="rgba(79,70,229,0.16)" stroke="#4f46e5" stroke-width="2.5"/><rect x="65" y="50" width="110" height="80" fill="rgba(79,70,229,0.09)" stroke="#4f46e5" stroke-width="2.5"/><polygon points="175,50 215,25 215,105 175,130" fill="rgba(16,185,129,0.14)" stroke="#059669" stroke-width="2.5"/><text x="120" y="146" text-anchor="middle" font-size="12" font-weight="800" fill="#1e293b">a=${fa(p1)} , b=${fa(p3)} , h=${fa(p2)}</text></svg>`;
+              } else if (shape === 'cylinder') {
+                vol = pi * p1 * p1 * p2;
+                area = 2 * pi * p1 * (p1 + p2);
+                fVol = `V = πr²h ≈ 3.14 × ${fa(p1)}² × ${fa(p2)}`;
+                fArea = `S = 2πr² + 2πrh`;
+                svg = `<svg viewBox="0 0 280 155" style="width:100%;max-width:300px;"><ellipse cx="140" cy="35" rx="56" ry="16" fill="rgba(79,70,229,0.18)" stroke="#4f46e5" stroke-width="2.5"/><path d="M 84 35 L 84 115 A 56 16 0 0 0 196 115 L 196 35" fill="rgba(79,70,229,0.08)" stroke="#4f46e5" stroke-width="2.5"/><ellipse cx="140" cy="115" rx="56" ry="16" fill="none" stroke="#4f46e5" stroke-dasharray="4 3" stroke-width="1.8"/><text x="140" y="148" text-anchor="middle" font-size="12" font-weight="800" fill="#1e293b">r=${fa(p1)} , h=${fa(p2)}</text></svg>`;
+              } else if (shape === 'cone') {
+                const l = Math.sqrt(p1 * p1 + p2 * p2);
+                vol = (pi * p1 * p1 * p2) / 3;
+                area = pi * p1 * (p1 + l);
+                fVol = `V = (1/3)πr²h`;
+                fArea = `S = πr(r + l) , l = √(r²+h²) ≈ ${fmtDec(l)}`;
+                svg = `<svg viewBox="0 0 280 155" style="width:100%;max-width:300px;"><polygon points="140,20 82,118 198,118" fill="rgba(79,70,229,0.12)" stroke="#4f46e5" stroke-width="2.5"/><ellipse cx="140" cy="118" rx="58" ry="15" fill="rgba(16,185,129,0.14)" stroke="#059669" stroke-width="2.2"/><line x1="140" y1="20" x2="140" y2="118" stroke="#dc2626" stroke-dasharray="4 3" stroke-width="2"/><text x="140" y="149" text-anchor="middle" font-size="12" font-weight="800" fill="#1e293b">r=${fa(p1)} , h=${fa(p2)}</text></svg>`;
+              } else if (shape === 'pyramid') {
+                const slant = Math.sqrt((p1 / 2) * (p1 / 2) + p2 * p2);
+                vol = (p1 * p1 * p2) / 3;
+                area = p1 * p1 + 2 * p1 * slant;
+                fVol = `V = (1/3) × مساحت قاعده × h = (1/3) × ${fa(p1)}² × ${fa(p2)}`;
+                fArea = `S = a² + 2a·l`;
+                svg = `<svg viewBox="0 0 280 155" style="width:100%;max-width:300px;"><polygon points="140,18 75,118 165,128 210,96" fill="rgba(79,70,229,0.12)" stroke="#4f46e5" stroke-width="2.5"/><line x1="140" y1="18" x2="165" y2="128" stroke="#059669" stroke-width="2.2"/><text x="140" y="148" text-anchor="middle" font-size="12" font-weight="800" fill="#1e293b">ضلع قاعده=${fa(p1)} , h=${fa(p2)}</text></svg>`;
+              } else {
+                vol = (4 / 3) * pi * p1 * p1 * p1;
+                area = 4 * pi * p1 * p1;
+                fVol = `V = (4/3)πr³`;
+                fArea = `S = 4πr²`;
+                svg = `<svg viewBox="0 0 280 155" style="width:100%;max-width:300px;"><circle cx="140" cy="74" r="54" fill="rgba(79,70,229,0.12)" stroke="#4f46e5" stroke-width="2.8"/><ellipse cx="140" cy="74" rx="54" ry="18" fill="none" stroke="#059669" stroke-dasharray="5 3" stroke-width="2"/><line x1="140" y1="74" x2="194" y2="74" stroke="#dc2626" stroke-width="2.2"/><text x="140" y="146" text-anchor="middle" font-size="12" font-weight="800" fill="#1e293b">شعاع r = ${fa(p1)}</text></svg>`;
+              }
+              box.querySelector('#vs-svg').innerHTML = svg;
+              box.querySelector('#vs-steps').innerHTML = stepsBox('محاسبه حجم و مساحت کل', [
+                `<strong>فرمول حجم:</strong> <span dir="ltr">${fVol}</span> ← <strong style="color:var(--emerald);">V ≈ ${fmtDec(vol)}</strong>`,
+                `<strong>فرمول مساحت کل:</strong> <span dir="ltr">${fArea}</span> ← <strong style="color:var(--indigo);">S ≈ ${fmtDec(area)}</strong> ✓`,
+              ]);
+            };
+            box.querySelectorAll('input,select').forEach((el) => el.addEventListener('input', update));
+            box.querySelector('#vs-shape').addEventListener('change', update);
+            update();
+          },
+        },
+      ]
+    );
+  }
+
+  // 5.5) powers-roots: Power/radical simplifier & real number classifier
+  function renderPowersRootsLab(stage, ch) {
+    renderTabs(
+      stage,
+      `آزمایشگاه توان، جذر و اعداد حقیقی (${ch?.gradeLabel || ''} — ${ch?.title || ''})`,
+      'توان و رادیکال را ساده کن و نوع هر عدد حقیقی (طبیعی، صحیح، گویا یا گنگ) را تشخیص بده.',
+      [
+        {
+          id: 'pow-rad',
+          icon: '√',
+          label: 'ساده‌ساز توان و رادیکال',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">محاسبه‌گر توان و ساده‌سازی √n</h4>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px;">
+                <label class="field"><span>پایه (a)</span><input id="pr-a" type="number" value="2" min="-12" max="12" /></label>
+                <label class="field"><span>توان (m)</span><input id="pr-m" type="number" value="5" min="-4" max="8" /></label>
+                <label class="field"><span>عدد زیر رادیکال (√n)</span><input id="pr-n" type="number" value="72" min="1" max="500" /></label>
+              </div>
+              <div id="pr-out" style="margin-top:14px;"></div>
+            `;
+            const update = () => {
+              const a = parseStrictNum(box.querySelector('#pr-a').value);
+              const m = Math.round(parseStrictNum(box.querySelector('#pr-m').value) || 0);
+              const n = Math.max(1, Math.round(parseStrictNum(box.querySelector('#pr-n').value) || 1));
+              let out = 1, rem = n;
+              for (let d = 2; d * d <= rem; d++) {
+                while (rem % (d * d) === 0) { out *= d; rem = Math.floor(rem / (d * d)); }
+              }
+              const radStr = rem === 1 ? fa(out) : out === 1 ? `√${fa(rem)}` : `${fa(out)}√${fa(rem)}`;
+              const powVal = Number.isFinite(a) ? Math.pow(a, m) : NaN;
+              const isRationalRad = rem === 1;
+              box.querySelector('#pr-out').innerHTML = stepsBox('تحلیل توان و رادیکال', [
+                `<strong>مقدار توان:</strong> <span dir="ltr">${fmtDec(a)}${toSup(m)} = <strong style="color:var(--indigo);">${fmtDec(powVal, 4)}</strong></span>`,
+                `<strong>ساده‌سازی √${fa(n)}:</strong> √${fa(n)} = √(${fa(out * out)} × ${fa(rem)}) = <strong style="color:var(--emerald);">${radStr}</strong> (≈ ${fmtDec(Math.sqrt(n), 3)})`,
+                `<strong>طبقه‌بندی √${fa(n)} در اعداد حقیقی:</strong> ${isRationalRad ? 'عدد <strong>گویا (طبیعی و مربع کامل)</strong> ✓' : 'عدد <strong>گنگ (اصم)</strong> چون زیر رادیکال مربع کامل نیست.'}`,
+              ]);
+            };
+            box.querySelectorAll('input').forEach((el) => el.addEventListener('input', update));
+            update();
+          },
+        },
+        {
+          id: 'classify',
+          icon: '🔢',
+          label: 'طبقه‌بندی اعداد حقیقی (N, W, Z, Q, Q\')',
+          render(box) {
+            const samples = [
+              { label: '7', sets: ['N', 'W', 'Z', 'Q', 'R'], note: 'عدد طبیعی، حسابی، صحیح، گویا و حقیقی' },
+              { label: '0', sets: ['W', 'Z', 'Q', 'R'], note: 'عدد حسابی، صحیح، گویا و حقیقی (طبیعی نیست!)' },
+              { label: '−5', sets: ['Z', 'Q', 'R'], note: 'عدد صحیح منفی، گویا و حقیقی' },
+              { label: '3/4', sets: ['Q', 'R'], note: 'کسری با مخرج غیرصفر: گویا و حقیقی' },
+              { label: '√2', sets: ["Q'", 'R'], note: 'اعشاری نامختوم و غیرمتناوب: گنگ (اصم) و حقیقی' },
+              { label: 'π', sets: ["Q'", 'R'], note: 'عدد پی مشهورترین عدد گنگ (اصم) است' },
+            ];
+            box.innerHTML = `
+              <h4 style="margin:0 0 8px;">روی هر عدد کلیک کن تا مجموعه‌های شامل آن مشخص شوند</h4>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+                ${samples.map((s, i) => `<button type="button" class="btn btn-outline btn-sm cls-btn" data-i="${i}" dir="ltr">${s.label}</button>`).join('')}
+              </div>
+              <div id="cls-out"></div>
+            `;
+            const show = (idx) => {
+              const s = samples[idx];
+              box.querySelector('#cls-out').innerHTML = stepsBox(`طبقه‌بندی عدد ${s.label}`, [
+                `<strong>مجموعه‌ها:</strong> ${s.sets.map((x) => `<span class="chip chip-indigo" style="margin-left:4px;">${x}</span>`).join(' ')}`,
+                `<strong>توضیح:</strong> ${s.note} ✓`,
+              ]);
+            };
+            box.querySelectorAll('.cls-btn').forEach((b) => b.addEventListener('click', () => show(Number(b.dataset.i))));
+            show(0);
+          },
+        },
+      ]
+    );
+  }
+
+  // 5.6) vectors-coords: Interactive Cartesian plane [-6..6] plotting u, v, u+v & midpoint
+  function renderVectorsCoordsLab(stage, ch) {
+    renderTabs(
+      stage,
+      `آزمایشگاه بردار و مختصات (${ch?.gradeLabel || ''} — ${ch?.title || ''})`,
+      'دو بردار u و v را روی صفحه مختصات رسم کن و برآیند (u + v) و مختصات نقطه وسط را زنده ببین.',
+      [
+        {
+          id: 'vec-plane',
+          icon: '🧭',
+          label: 'جمع بردارها و نقطه وسط (SVG)',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">صفحه مختصات برداری [−۶ تا +۶]</h4>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:10px;">
+                <label class="field"><span>uₓ: <strong id="vc-uxv">۳</strong></span><input id="vc-ux" type="range" min="-5" max="5" value="3" /></label>
+                <label class="field"><span>uᵧ: <strong id="vc-uyv">۲</strong></span><input id="vc-uy" type="range" min="-5" max="5" value="2" /></label>
+                <label class="field"><span>vₓ: <strong id="vc-vxv">−۱</strong></span><input id="vc-vx" type="range" min="-5" max="5" value="-1" /></label>
+                <label class="field"><span>vᵧ: <strong id="vc-vyv">۳</strong></span><input id="vc-vy" type="range" min="-5" max="5" value="3" /></label>
+              </div>
+              <div id="vc-svg" style="margin-top:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:10px; text-align:center;" dir="ltr"></div>
+              <div id="vc-steps"></div>
+            `;
+            const update = () => {
+              const ux = Number(box.querySelector('#vc-ux').value);
+              const uy = Number(box.querySelector('#vc-uy').value);
+              const vx = Number(box.querySelector('#vc-vx').value);
+              const vy = Number(box.querySelector('#vc-vy').value);
+              const sx = ux + vx, sy = uy + vy;
+              const mx = (ux + vx) / 2, my = (uy + vy) / 2;
+              box.querySelector('#vc-uxv').textContent = fmtDec(ux);
+              box.querySelector('#vc-uyv').textContent = fmtDec(uy);
+              box.querySelector('#vc-vxv').textContent = fmtDec(vx);
+              box.querySelector('#vc-vyv').textContent = fmtDec(vy);
+
+              const cx = 160, cy = 160, step = 22;
+              const px = (x) => cx + x * step;
+              const py = (y) => cy - y * step;
+              let grid = '';
+              for (let i = -6; i <= 6; i++) {
+                grid += `<line x1="${px(i)}" y1="${py(6)}" x2="${px(i)}" y2="${py(-6)}" stroke="${i === 0 ? '#334155' : '#e2e8f0'}" stroke-width="${i === 0 ? 2 : 1}"/>`;
+                grid += `<line x1="${px(-6)}" y1="${py(i)}" x2="${px(6)}" y2="${py(i)}" stroke="${i === 0 ? '#334155' : '#e2e8f0'}" stroke-width="${i === 0 ? 2 : 1}"/>`;
+              }
+              box.querySelector('#vc-svg').innerHTML = `
+                <svg viewBox="0 0 320 320" style="width:100%; max-width:330px; height:auto;">
+                  <defs>
+                    <marker id="arrI" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#4f46e5"/></marker>
+                    <marker id="arrA" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#d97706"/></marker>
+                    <marker id="arrE" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto"><path d="M0,0 L0,6 L7,3 z" fill="#059669"/></marker>
+                  </defs>
+                  ${grid}
+                  <line x1="${px(0)}" y1="${py(0)}" x2="${px(ux)}" y2="${py(uy)}" stroke="#4f46e5" stroke-width="3" marker-end="url(#arrI)"/>
+                  <line x1="${px(0)}" y1="${py(0)}" x2="${px(vx)}" y2="${py(vy)}" stroke="#d97706" stroke-width="3" marker-end="url(#arrA)"/>
+                  <line x1="${px(ux)}" y1="${py(uy)}" x2="${px(sx)}" y2="${py(sy)}" stroke="#d97706" stroke-width="1.8" stroke-dasharray="4 3"/>
+                  <line x1="${px(0)}" y1="${py(0)}" x2="${px(sx)}" y2="${py(sy)}" stroke="#059669" stroke-width="3.2" marker-end="url(#arrE)"/>
+                  <circle cx="${px(mx)}" cy="${py(my)}" r="4.5" fill="#dc2626"/>
+                </svg>
+              `;
+              box.querySelector('#vc-steps').innerHTML = stepsBox('نتایج برداری و مختصاتی', [
+                `<strong>بردار u (آبی):</strong> [${fmtDec(ux)}, ${fmtDec(uy)}] &nbsp;|&nbsp; <strong>بردار v (نارنجی):</strong> [${fmtDec(vx)}, ${fmtDec(vy)}]`,
+                `<strong>برآیند u + v (سبز):</strong> [${fmtDec(ux)} + ${fmtDec(vx)}, ${fmtDec(uy)} + ${fmtDec(vy)}] = <strong style="color:var(--emerald);">[${fmtDec(sx)}, ${fmtDec(sy)}]</strong>`,
+                `<strong>نقطه وسط پاره‌خط متصل‌کننده انتهای u و v (نقطه قرمز):</strong> M = (${fmtDec(mx, 1)}, ${fmtDec(my, 1)}) ✓`,
+              ]);
+            };
+            box.querySelectorAll('input').forEach((el) => el.addEventListener('input', update));
+            update();
+          },
+        },
+      ]
+    );
+  }
+
+  // 5.7) stats-prob: Mean/median/mode + bar chart + dice/coin probability simulator
+  function renderStatsProbLab(stage, ch) {
+    renderTabs(
+      stage,
+      `آزمایشگاه آمار و احتمال (${ch?.gradeLabel || ''} — ${ch?.title || ''})`,
+      'میانگین، میانه و مد داده‌ها را با نمودار میله‌ای حساب کن و آزمایش تصادفی تاس و سکه را شبیه‌سازی کن.',
+      [
+        {
+          id: 'stats',
+          icon: '📊',
+          label: 'میانگین، میانه، مد و نمودار',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">تحلیلگر داده‌های آماری</h4>
+              <label class="field"><span>داده‌ها را با ویرگول (,) وارد کن</span>
+                <input id="sp-data" type="text" value="12, 15, 18, 15, 20, 14, 18, 15" dir="ltr" />
+              </label>
+              <div id="sp-out" style="margin-top:14px;"></div>
+            `;
+            const update = () => {
+              const raw = toLatin(box.querySelector('#sp-data').value);
+              const nums = raw.split(/[,\s]+/).map(Number).filter((x) => Number.isFinite(x));
+              if (!nums.length) { box.querySelector('#sp-out').innerHTML = warnBox('لطفاً حداقل یک عدد معتبر وارد کنید.'); return; }
+              const sorted = [...nums].sort((a, b) => a - b);
+              const sum = nums.reduce((a, b) => a + b, 0);
+              const mean = sum / nums.length;
+              const mid = Math.floor(sorted.length / 2);
+              const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+              const freq = new Map();
+              for (const x of nums) freq.set(x, (freq.get(x) || 0) + 1);
+              const maxF = Math.max(...freq.values());
+              const modes = [...freq.entries()].filter(([, f]) => f === maxF).map(([k]) => k);
+              const maxVal = Math.max(...nums.map(Math.abs), 1);
+              const bw = Math.floor(300 / nums.length);
+              const bars = nums.map((v, i) => {
+                const h = Math.max(8, Math.round((Math.abs(v) / maxVal) * 95));
+                const x = 25 + i * bw + 3;
+                return `<rect x="${x}" y="${115 - h}" width="${Math.max(10, bw - 6)}" height="${h}" rx="4" fill="#4f46e5" opacity="0.85"/>
+                  <text x="${x + Math.max(10, bw - 6) / 2}" y="${110 - h}" text-anchor="middle" font-size="10" font-weight="700" fill="#1e293b">${fa(v)}</text>`;
+              }).join('');
+              box.querySelector('#sp-out').innerHTML = `
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:10px; text-align:center;" dir="ltr">
+                  <svg viewBox="0 0 350 130" style="width:100%; max-width:420px; height:auto;">
+                    <line x1="20" y1="115" x2="335" y2="115" stroke="#94a3b8" stroke-width="1.5"/>
+                    ${bars}
+                  </svg>
+                </div>
+                ${stepsBox('شاخص‌های آماری', [
+                  `<strong>داده‌های مرتب‌شده (${fa(nums.length)} داده):</strong> ${sorted.map((x) => fmtDec(x)).join(' ، ')}`,
+                  `<strong>میانگین:</strong> ${fmtDec(sum)} ÷ ${fa(nums.length)} = <strong style="color:var(--emerald);">${fmtDec(mean, 2)}</strong>`,
+                  `<strong>میانه:</strong> <strong style="color:var(--indigo);">${fmtDec(median, 2)}</strong> &nbsp;|&nbsp; <strong>مد (نما):</strong> ${modes.map((x) => fmtDec(x)).join(' و ')} (فراوانی ${fa(maxF)}) ✓`,
+                ])}
+              `;
+            };
+            box.querySelector('#sp-data').addEventListener('input', update);
+            update();
+          },
+        },
+        {
+          id: 'prob',
+          icon: '🎲',
+          label: 'شبیه‌ساز تاس و سکه',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">آزمایش تصادفی پرتاب تاس (احتمال تجربی در برابر نظری)</h4>
+              <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+                <button type="button" class="btn btn-primary btn-sm" id="pr-roll-1">پرتاب ۱ بار</button>
+                <button type="button" class="btn btn-outline btn-sm" id="pr-roll-60">پرتاب ۶۰ بار</button>
+                <button type="button" class="btn btn-outline btn-sm" id="pr-reset">پاک کردن</button>
+              </div>
+              <div id="pr-sim-out"></div>
+            `;
+            let counts = [0, 0, 0, 0, 0, 0];
+            const renderSim = () => {
+              const total = counts.reduce((a, b) => a + b, 0);
+              const even = counts[1] + counts[3] + counts[5];
+              box.querySelector('#pr-sim-out').innerHTML = `
+                <div style="display:grid; grid-template-columns:repeat(6,1fr); gap:6px; text-align:center; margin-bottom:10px;">
+                  ${counts.map((c, i) => `<div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:10px; padding:8px;"><div style="font-weight:800; color:var(--indigo);">وجه ${fa(i + 1)}</div><div>${fa(c)} بار</div></div>`).join('')}
+                </div>
+                ${stepsBox('مقایسه احتمال تجربی و نظری', [
+                  `<strong>تعداد کل پرتاب‌ها:</strong> ${fa(total)}`,
+                  `<strong>احتمال نظری عدد زوج:</strong> ۳/۶ = ۵۰٪`,
+                  `<strong>احتمال تجربی عدد زوج در این آزمایش:</strong> ${total ? `${fa(even)}/${fa(total)} ≈ ${fmtDec((even / total) * 100, 1)}٪` : 'هنوز پرتابی انجام نشده است.'}`,
+                ])}
+              `;
+            };
+            box.querySelector('#pr-roll-1').addEventListener('click', () => { counts[Math.floor(Math.random() * 6)]++; renderSim(); });
+            box.querySelector('#pr-roll-60').addEventListener('click', () => { for (let i = 0; i < 60; i++) counts[Math.floor(Math.random() * 6)]++; renderSim(); });
+            box.querySelector('#pr-reset').addEventListener('click', () => { counts = [0, 0, 0, 0, 0, 0]; renderSim(); });
+            renderSim();
+          },
+        },
+      ]
+    );
+  }
+
+  // 5.8) rationals-fractions: Rational number & fraction simplifier (+ - × ÷, irreducible form, number line)
+  function renderRationalsFractionsLab(stage, ch) {
+    renderTabs(
+      stage,
+      `آزمایشگاه اعداد گویا و کسرها (${ch?.gradeLabel || ''} — ${ch?.title || ''})`,
+      'چهار عمل اصلی روی کسرها را انجام بده، کسر را به سادهترین شکل تبدیل کن و جایگاهش را روی محور ببین.',
+      [
+        {
+          id: 'frac-calc',
+          icon: '➗',
+          label: 'محاسبه‌گر و ساده‌ساز کسرها',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">چهار عمل اصلی روی اعداد گویا</h4>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(100px,1fr)); gap:10px;">
+                <label class="field"><span>صورت ۱ (a)</span><input id="rf-a" type="number" value="3" /></label>
+                <label class="field"><span>مخرج ۱ (b)</span><input id="rf-b" type="number" value="4" /></label>
+                <label class="field"><span>عمل</span>
+                  <select id="rf-op"><option value="+">+</option><option value="-">−</option><option value="*">×</option><option value="/">÷</option></select>
+                </label>
+                <label class="field"><span>صورت ۲ (c)</span><input id="rf-c" type="number" value="5" /></label>
+                <label class="field"><span>مخرج ۲ (d)</span><input id="rf-d" type="number" value="6" /></label>
+              </div>
+              <div id="rf-out" style="margin-top:14px;"></div>
+            `;
+            const update = () => {
+              const a = Math.round(parseStrictNum(box.querySelector('#rf-a').value) || 0);
+              const b = Math.round(parseStrictNum(box.querySelector('#rf-b').value) || 0);
+              const c = Math.round(parseStrictNum(box.querySelector('#rf-c').value) || 0);
+              const d = Math.round(parseStrictNum(box.querySelector('#rf-d').value) || 0);
+              const op = box.querySelector('#rf-op').value;
+              if (b === 0 || d === 0 || (op === '/' && c === 0)) {
+                box.querySelector('#rf-out').innerHTML = warnBox('مخرج کسر (و مقسوم‌علیه در تقسیم) نمی‌تواند صفر باشد!');
+                return;
+              }
+              let rn = 0, rd = 1;
+              if (op === '+') { rn = a * d + c * b; rd = b * d; }
+              else if (op === '-') { rn = a * d - c * b; rd = b * d; }
+              else if (op === '*') { rn = a * c; rd = b * d; }
+              else { rn = a * d; rd = b * c; }
+              if (rd < 0) { rn = -rn; rd = -rd; }
+              const g = gcd(Math.abs(rn), Math.abs(rd));
+              const sn = rn / g, sd = rd / g;
+              const dec = sn / sd;
+              box.querySelector('#rf-out').innerHTML = stepsBox('مراحل محاسبه و ساده‌سازی', [
+                `<strong>حاصل اولیه:</strong> <span dir="ltr">${fmtDec(rn)} / ${fmtDec(rd)}</span>`,
+                `<strong>ساده‌سازی با ب.م.م (${fa(g)}):</strong> <span dir="ltr" style="font-weight:800; color:var(--emerald);">${sd === 1 ? fmtDec(sn) : `${fmtDec(sn)} / ${fmtDec(sd)}`}</span>`,
+                `<strong>مقدار اعشاری روی محور:</strong> ≈ <strong>${fmtDec(dec, 3)}</strong> ✓`,
+              ]);
+            };
+            box.querySelectorAll('input,select').forEach((el) => el.addEventListener('input', update));
+            box.querySelector('#rf-op').addEventListener('change', update);
+            update();
+          },
+        },
+      ]
+    );
+  }
+
+  // 5.9) primes-sieve: Sieve of Eratosthenes (1..100) + prime factorization & GCD/LCM
+  function renderPrimesSieveLab(stage, ch) {
+    renderPrimeLab(stage);
+  }
+
+  // 5.10) polygons-triangles: Regular n-gon angle calculator + Pythagoras / triangle congruence checker in SVG
+  function renderPolygonsTrianglesLab(stage, ch) {
+    renderTabs(
+      stage,
+      `آزمایشگاه چندضلعی‌ها و مثلث‌ها (${ch?.gradeLabel || ''} — ${ch?.title || ''})`,
+      'زاویه داخلی و خارجی چندضلعی منتظم و قضیه فیثاغورس را با رسم زنده SVG بررسی کن.',
+      [
+        {
+          id: 'ngon',
+          icon: '⬡',
+          label: 'چندضلعی منتظم (SVG)',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">محاسبه‌گر زاویه‌های چندضلعی منتظم n ضلعی</h4>
+              <label class="field"><span>تعداد اضلاع (n): <strong id="pg-nv">۶</strong></span><input id="pg-n" type="range" min="3" max="12" value="6" /></label>
+              <div id="pg-svg" style="margin-top:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:10px; text-align:center;" dir="ltr"></div>
+              <div id="pg-steps"></div>
+            `;
+            const update = () => {
+              const n = Number(box.querySelector('#pg-n').value);
+              box.querySelector('#pg-nv').textContent = fa(n);
+              const sumInt = (n - 2) * 180;
+              const eachInt = sumInt / n;
+              const eachExt = 360 / n;
+              const diags = (n * (n - 3)) / 2;
+              const pts = [];
+              for (let i = 0; i < n; i++) {
+                const ang = (2 * Math.PI * i) / n - Math.PI / 2;
+                pts.push(`${(150 + 68 * Math.cos(ang)).toFixed(1)},${(85 + 68 * Math.sin(ang)).toFixed(1)}`);
+              }
+              box.querySelector('#pg-svg').innerHTML = `
+                <svg viewBox="0 0 300 170" style="width:100%; max-width:320px; height:auto;">
+                  <polygon points="${pts.join(' ')}" fill="rgba(79,70,229,0.13)" stroke="#4f46e5" stroke-width="2.8"/>
+                  <text x="150" y="90" text-anchor="middle" font-size="13" font-weight="800" fill="#1e1b4b">${fa(n)} ضلعی منتظم</text>
+                </svg>
+              `;
+              box.querySelector('#pg-steps').innerHTML = stepsBox('روابط زاویه و قطر', [
+                `<strong>مجموع زاویه‌های داخلی:</strong> (${fa(n)} − ۲) × ۱۸۰° = <strong style="color:var(--indigo);">${fa(sumInt)}°</strong>`,
+                `<strong>هر زاویه داخلی:</strong> ${fa(sumInt)}° ÷ ${fa(n)} = <strong style="color:var(--emerald);">${fmtDec(eachInt, 1)}°</strong>`,
+                `<strong>هر زاویه خارجی:</strong> ۳۶۰° ÷ ${fa(n)} = <strong>${fmtDec(eachExt, 1)}°</strong> &nbsp;|&nbsp; <strong>تعداد قطرها:</strong> ${fa(diags)} ✓`,
+              ]);
+            };
+            box.querySelector('#pg-n').addEventListener('input', update);
+            update();
+          },
+        },
+        {
+          id: 'pythagoras',
+          icon: '📐',
+          label: 'قضیه فیثاغورس (a² + b² = c²)',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">شبیه‌ساز مثلث قائم‌الزاویه و فیثاغورس</h4>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:12px;">
+                <label class="field"><span>ضلع قائم a: <strong id="py-av">۳</strong></span><input id="py-a" type="range" min="1" max="15" value="3" /></label>
+                <label class="field"><span>ضلع قائم b: <strong id="py-bv">۴</strong></span><input id="py-b" type="range" min="1" max="15" value="4" /></label>
+              </div>
+              <div id="py-out" style="margin-top:14px;"></div>
+            `;
+            const update = () => {
+              const a = Number(box.querySelector('#py-a').value);
+              const b = Number(box.querySelector('#py-b').value);
+              const c2 = a * a + b * b;
+              const c = Math.sqrt(c2);
+              box.querySelector('#py-av').textContent = fa(a);
+              box.querySelector('#py-bv').textContent = fa(b);
+              const sc = 120 / Math.max(a, b, 1);
+              const w = b * sc, h = a * sc;
+              box.querySelector('#py-out').innerHTML = `
+                <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:10px; text-align:center;" dir="ltr">
+                  <svg viewBox="0 0 280 165" style="width:100%; max-width:300px; height:auto;">
+                    <polygon points="60,${145 - h} 60,145 ${60 + w},145" fill="rgba(16,185,129,0.14)" stroke="#059669" stroke-width="2.8"/>
+                    <rect x="60" y="133" width="12" height="12" fill="none" stroke="#4f46e5" stroke-width="1.8"/>
+                    <text x="42" y="${145 - h / 2}" text-anchor="middle" font-size="12" font-weight="800" fill="#1e293b">a=${fa(a)}</text>
+                    <text x="${60 + w / 2}" y="160" text-anchor="middle" font-size="12" font-weight="800" fill="#1e293b">b=${fa(b)}</text>
+                    <text x="${74 + w / 2}" y="${138 - h / 2}" text-anchor="middle" font-size="12" font-weight="800" fill="#4f46e5">c≈${fmtDec(c, 2)}</text>
+                  </svg>
+                </div>
+                ${stepsBox('محاسبه وتر با فیثاغورس', [
+                  `<strong>رابطه:</strong> c² = a² + b² = ${fa(a)}² + ${fa(b)}² = ${fa(a * a)} + ${fa(b * b)} = <strong>${fa(c2)}</strong>`,
+                  `<strong>طول وتر:</strong> c = √${fa(c2)} ≈ <strong style="color:var(--emerald);">${fmtDec(c, 3)}</strong> ✓`,
+                ])}
+              `;
+            };
+            box.querySelectorAll('input').forEach((el) => el.addEventListener('input', update));
+            update();
+          },
+        },
+      ]
+    );
+  }
+
+  // 5.11) circle-angles: Interactive circle SVG with central angle, inscribed angle, arc & sector
+  function renderCircleAnglesLab(stage, ch) {
+    renderTabs(
+      stage,
+      `آزمایشگاه دایره و زاویه‌ها (${ch?.gradeLabel || ''} — ${ch?.title || ''})`,
+      'زاویه مرکزی و زاویه محاطی روبه‌رو به یک کمان را زنده مقایسه کن و طول کمان و مساحت قطاع را ببین.',
+      [
+        {
+          id: 'circle-main',
+          icon: '⭕',
+          label: 'زاویه مرکزی، محاطی و قطاع (SVG)',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">شبیه‌ساز زاویه مرکزی و محاطی روی دایره</h4>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px;">
+                <label class="field"><span>زاویه مرکزی (θ): <strong id="ca-tv">۸۰°</strong></span><input id="ca-t" type="range" min="20" max="170" value="80" /></label>
+                <label class="field"><span>شعاع دایره (r): <strong id="ca-rv">۵</strong></span><input id="ca-r" type="range" min="1" max="15" value="5" /></label>
+              </div>
+              <div id="ca-svg" style="margin-top:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:10px; text-align:center;" dir="ltr"></div>
+              <div id="ca-steps"></div>
+            `;
+            const update = () => {
+              const deg = Number(box.querySelector('#ca-t').value);
+              const r = Number(box.querySelector('#ca-r').value);
+              box.querySelector('#ca-tv').textContent = `${fa(deg)}°`;
+              box.querySelector('#ca-rv').textContent = fa(r);
+              const rad = (deg * Math.PI) / 180;
+              const cx = 150, cy = 110, R = 82;
+              const a1 = Math.PI / 2 - rad / 2, a2 = Math.PI / 2 + rad / 2;
+              const x1 = cx + R * Math.cos(a1), y1 = cy + R * Math.sin(a1);
+              const x2 = cx + R * Math.cos(a2), y2 = cy + R * Math.sin(a2);
+              const px = cx, py = cy - R;
+              const arcLen = (deg / 360) * 2 * 3.14 * r;
+              const sectorArea = (deg / 360) * 3.14 * r * r;
+              box.querySelector('#ca-svg').innerHTML = `
+                <svg viewBox="0 0 300 220" style="width:100%; max-width:320px; height:auto;">
+                  <circle cx="${cx}" cy="${cy}" r="${R}" fill="#fff" stroke="#cbd5e1" stroke-width="2.2"/>
+                  <path d="M ${cx} ${cy} L ${x1.toFixed(1)} ${y1.toFixed(1)} A ${R} ${R} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)} Z" fill="rgba(79,70,229,0.14)" stroke="#4f46e5" stroke-width="2.5"/>
+                  <path d="M ${x1.toFixed(1)} ${y1.toFixed(1)} A ${R} ${R} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="#dc2626" stroke-width="4"/>
+                  <polyline points="${x1.toFixed(1)},${y1.toFixed(1)} ${px},${py} ${x2.toFixed(1)},${y2.toFixed(1)}" fill="none" stroke="#059669" stroke-width="2.5"/>
+                  <circle cx="${cx}" cy="${cy}" r="4" fill="#4f46e5"/>
+                  <circle cx="${px}" cy="${py}" r="4.5" fill="#059669"/>
+                  <text x="${cx}" y="${cy + 26}" text-anchor="middle" font-size="12" font-weight="800" fill="#4f46e5">مرکزی = ${fa(deg)}°</text>
+                  <text x="${px}" y="${py + 22}" text-anchor="middle" font-size="12" font-weight="800" fill="#059669">محاطی = ${fmtDec(deg / 2, 1)}°</text>
+                </svg>
+              `;
+              box.querySelector('#ca-steps').innerHTML = stepsBox('روابط دایره و کمان', [
+                `<strong>اندازه کمان روبه‌رو (قرمز):</strong> برابر زاویه مرکزی = <strong>${fa(deg)}°</strong>`,
+                `<strong>زاویه محاطی (سبز):</strong> نصف کمان روبه‌رو = ${fa(deg)}° ÷ ۲ = <strong style="color:var(--emerald);">${fmtDec(deg / 2, 1)}°</strong>`,
+                `<strong>طول کمان:</strong> ≈ <strong>${fmtDec(arcLen, 2)}</strong> &nbsp;|&nbsp; <strong>مساحت قطاع:</strong> ≈ <strong>${fmtDec(sectorArea, 2)}</strong> ✓`,
+              ]);
+            };
+            box.querySelectorAll('input').forEach((el) => el.addEventListener('input', update));
+            update();
+          },
+        },
+      ]
+    );
+  }
+
+  // 5.12) sets-venn: Interactive 2-set Venn diagram computing A ∪ B, A ∩ B, A - B, B - A and n(...)
+  function renderSetsVennLab(stage, ch) {
+    renderTabs(
+      stage,
+      `آزمایشگاه مجموعه‌ها و نمودار ون (${ch?.gradeLabel || 'پایه نهم'} — ${ch?.title || ''})`,
+      'عضوهای دو مجموعه A و B را وارد کن تا اجتماع، اشتراک، تفاضل و نمودار ون زنده محاسبه شود.',
+      [
+        {
+          id: 'venn',
+          icon: '⭕',
+          label: 'نمودار ون و اعمال روی مجموعه‌ها',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">محاسبه‌گر دو مجموعه A و B</h4>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px;">
+                <label class="field"><span>عضوهای مجموعه A (با ویرگول)</span><input id="sv-a" type="text" value="1, 2, 3, 4, 5" dir="ltr" /></label>
+                <label class="field"><span>عضوهای مجموعه B (با ویرگول)</span><input id="sv-b" type="text" value="3, 4, 5, 6, 7" dir="ltr" /></label>
+              </div>
+              <div id="sv-svg" style="margin-top:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:10px; text-align:center;" dir="ltr"></div>
+              <div id="sv-steps"></div>
+            `;
+            const parseSet = (s) => [...new Set(toLatin(s).split(/[,\s]+/).map((x) => x.trim()).filter(Boolean))];
+            const fmtSet = (arr) => (arr.length ? `{ ${arr.map(fa).join(' , ')} }` : '∅ (تهی)');
+            const update = () => {
+              const A = parseSet(box.querySelector('#sv-a').value);
+              const B = parseSet(box.querySelector('#sv-b').value);
+              const setA = new Set(A), setB = new Set(B);
+              const inter = A.filter((x) => setB.has(x));
+              const onlyA = A.filter((x) => !setB.has(x));
+              const onlyB = B.filter((x) => !setA.has(x));
+              const union = [...new Set([...A, ...B])];
+              box.querySelector('#sv-svg').innerHTML = `
+                <svg viewBox="0 0 340 175" style="width:100%; max-width:380px; height:auto;">
+                  <circle cx="128" cy="92" r="64" fill="rgba(79,70,229,0.16)" stroke="#4f46e5" stroke-width="2.5"/>
+                  <circle cx="212" cy="92" r="64" fill="rgba(16,185,129,0.16)" stroke="#059669" stroke-width="2.5"/>
+                  <text x="95" y="24" text-anchor="middle" font-size="13" font-weight="800" fill="#4f46e5">A (${fa(A.length)})</text>
+                  <text x="245" y="24" text-anchor="middle" font-size="13" font-weight="800" fill="#059669">B (${fa(B.length)})</text>
+                  <text x="96" y="96" text-anchor="middle" font-size="11" font-weight="700" fill="#1e1b4b">${onlyA.slice(0, 5).map(fa).join(',') || '—'}</text>
+                  <text x="170" y="96" text-anchor="middle" font-size="11" font-weight="800" fill="#b45309">${inter.slice(0, 5).map(fa).join(',') || '∅'}</text>
+                  <text x="244" y="96" text-anchor="middle" font-size="11" font-weight="700" fill="#065f46">${onlyB.slice(0, 5).map(fa).join(',') || '—'}</text>
+                </svg>
+              `;
+              box.querySelector('#sv-steps').innerHTML = stepsBox('نتایج اعمال روی مجموعه‌ها', [
+                `<strong>اجتماع (A ∪ B):</strong> <span dir="ltr">${fmtSet(union)}</span> &nbsp; ← n(A ∪ B) = <strong>${fa(union.length)}</strong>`,
+                `<strong>اشتراک (A ∩ B):</strong> <span dir="ltr">${fmtSet(inter)}</span> &nbsp; ← n(A ∩ B) = <strong>${fa(inter.length)}</strong>`,
+                `<strong>تفاضل A − B:</strong> <span dir="ltr">${fmtSet(onlyA)}</span> &nbsp;|&nbsp; <strong>تفاضل B − A:</strong> <span dir="ltr">${fmtSet(onlyB)}</span>`,
+                `<strong>تعداد زیرمجموعه‌های A:</strong> 2${toSup(A.length)} = <strong style="color:var(--emerald);">${fa(Math.pow(2, Math.min(A.length, 15)))}</strong> ✓`,
+              ]);
+            };
+            box.querySelectorAll('input').forEach((el) => el.addEventListener('input', update));
+            update();
+          },
+        },
+      ]
+    );
+  }
+
+  // 5.13) linear-graph: Interactive SVG coordinate plane graphing y = mx + b
+  function renderLinearGraphLab(stage, ch) {
+    renderTabs(
+      stage,
+      `آزمایشگاه خط و معادله خطی (${ch?.gradeLabel || 'پایه نهم'} — ${ch?.title || ''})`,
+      'شیب (m) و عرض از مبدأ (b) خط y = mx + b را تغییر بده تا نمودار و محل برخورد با محورها زنده رسم شود.',
+      [
+        {
+          id: 'line-plot',
+          icon: '📈',
+          label: 'رسم زنده خط y = mx + b (SVG)',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">دستگاه مختصات و نمودار خط راست</h4>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px;">
+                <label class="field"><span>شیب خط (m): <strong id="lg-mv">۲</strong></span><input id="lg-m" type="range" min="-5" max="5" step="0.5" value="2" /></label>
+                <label class="field"><span>عرض از مبدأ (b): <strong id="lg-bv">−۱</strong></span><input id="lg-b" type="range" min="-5" max="5" step="0.5" value="-1" /></label>
+              </div>
+              <div id="lg-svg" style="margin-top:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:10px; text-align:center;" dir="ltr"></div>
+              <div id="lg-steps"></div>
+            `;
+            const update = () => {
+              const m = Number(box.querySelector('#lg-m').value);
+              const b = Number(box.querySelector('#lg-b').value);
+              box.querySelector('#lg-mv').textContent = fmtDec(m, 1);
+              box.querySelector('#lg-bv').textContent = fmtDec(b, 1);
+              const cx = 160, cy = 160, step = 22;
+              const px = (x) => cx + x * step;
+              const py = (y) => cy - y * step;
+              let grid = '';
+              for (let i = -6; i <= 6; i++) {
+                grid += `<line x1="${px(i)}" y1="${py(6)}" x2="${px(i)}" y2="${py(-6)}" stroke="${i === 0 ? '#334155' : '#e2e8f0'}" stroke-width="${i === 0 ? 2 : 1}"/>`;
+                grid += `<line x1="${px(-6)}" y1="${py(i)}" x2="${px(6)}" y2="${py(i)}" stroke="${i === 0 ? '#334155' : '#e2e8f0'}" stroke-width="${i === 0 ? 2 : 1}"/>`;
+              }
+              const x1 = -6, y1 = m * x1 + b, x2 = 6, y2 = m * x2 + b;
+              const xInt = m !== 0 ? -b / m : null;
+              const eq = `y = ${m === 0 ? '' : `${fmtDec(m, 1)}x `}${b === 0 && m !== 0 ? '' : b >= 0 && m !== 0 ? `+ ${fmtDec(b, 1)}` : fmtDec(b, 1)}`;
+              box.querySelector('#lg-svg').innerHTML = `
+                <svg viewBox="0 0 320 320" style="width:100%; max-width:330px; height:auto;">
+                  <clipPath id="lgClip"><rect x="${px(-6)}" y="${py(6)}" width="${12 * step}" height="${12 * step}"/></clipPath>
+                  ${grid}
+                  <line x1="${px(x1)}" y1="${py(y1)}" x2="${px(x2)}" y2="${py(y2)}" stroke="#4f46e5" stroke-width="3.2" clip-path="url(#lgClip)"/>
+                  <circle cx="${px(0)}" cy="${py(b)}" r="5" fill="#059669"/>
+                  ${xInt !== null && Math.abs(xInt) <= 6 ? `<circle cx="${px(xInt)}" cy="${py(0)}" r="5" fill="#dc2626"/>` : ''}
+                </svg>
+              `;
+              box.querySelector('#lg-steps').innerHTML = stepsBox('مشخصات خط راست', [
+                `<strong>معادله خط:</strong> <span dir="ltr" style="font-weight:800; color:var(--indigo);">${eq}</span>`,
+                `<strong>برخورد با محور y (عرض از مبدأ، نقطه سبز):</strong> (۰ , ${fmtDec(b, 1)})`,
+                `<strong>برخورد با محور x (طول از مبدأ، نقطه قرمز):</strong> ${xInt !== null ? `(${fmtDec(xInt, 2)} , ۰)` : 'ندارد (خط افقی و موازی محور x است)'} ✓`,
+              ]);
+            };
+            box.querySelectorAll('input').forEach((el) => el.addEventListener('input', update));
+            update();
+          },
+        },
+      ]
+    );
+  }
+
   window.MadarLabs = {
     render(stage, ch) {
+      if (!ch) return renderGeometryLab(stage);
       if (ch.labType === 'prime-lab' || ch.key === 'g7-ch5') return renderPrimeLab(stage);
       if (ch.labType === 'algebra-lab' || ch.key === 'g8-ch4') return renderAlgebraLab(stage);
       if (ch.labType === 'power-lab' || ch.key === 'g9-ch4') return renderPowerLab(stage);
-      return renderGeometryLab(stage);
+      if (ch.labType === 'geometry-lab' || ch.key === 'g7-ch4') return renderGeometryLab(stage);
+      switch (ch.labType) {
+        case 'problem-solving': return renderProblemSolvingLab(stage, ch);
+        case 'integers-line': return renderIntegersLineLab(stage, ch);
+        case 'algebra-balance': return renderAlgebraBalanceLab(stage, ch);
+        case 'volume-surface': return renderVolumeSurfaceLab(stage, ch);
+        case 'powers-roots': return renderPowersRootsLab(stage, ch);
+        case 'vectors-coords': return renderVectorsCoordsLab(stage, ch);
+        case 'stats-prob': return renderStatsProbLab(stage, ch);
+        case 'rationals-fractions': return renderRationalsFractionsLab(stage, ch);
+        case 'primes-sieve': return renderPrimesSieveLab(stage, ch);
+        case 'polygons-triangles': return renderPolygonsTrianglesLab(stage, ch);
+        case 'circle-angles': return renderCircleAnglesLab(stage, ch);
+        case 'sets-venn': return renderSetsVennLab(stage, ch);
+        case 'linear-graph': return renderLinearGraphLab(stage, ch);
+        default: return renderGeometryLab(stage);
+      }
     },
   };
 })();

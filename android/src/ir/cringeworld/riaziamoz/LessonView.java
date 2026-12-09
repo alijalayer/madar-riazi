@@ -70,45 +70,23 @@ public class LessonView {
         }
         final String resolvedKey = ch.optString("key", chKey);
 
-        // 1. Chapter Selector Strip
-        HorizontalScrollView chScroll = new HorizontalScrollView(ctx);
-        chScroll.setHorizontalScrollBarEnabled(false);
-        chScroll.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        LinearLayout chRow = new LinearLayout(ctx);
-        chRow.setOrientation(LinearLayout.HORIZONTAL);
-        chRow.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);
-        List<JSONObject> chapters = repo.getOrderedChapters();
-        for (final JSONObject item : chapters) {
-            final String k = item.optString("key");
-            boolean active = k.equals(resolvedKey);
-            Button btn = active
-                    ? Fa.makePrimaryBtn(ctx, repo.getShortChapterLabel(k))
-                    : Fa.makeOutlineBtn(ctx, repo.getShortChapterLabel(k));
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.setMarginStart(Fa.dp(ctx, 8));
-            btn.setLayoutParams(lp);
-            btn.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    store.saveSelectedChapter(k);
-                    activeLessonId = "l1";
-                    renderContent(root, scroll);
-                }
-            });
-            chRow.addView(btn);
-        }
-        chScroll.addView(chRow);
-        LinearLayout.LayoutParams chScrollLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        chScrollLp.bottomMargin = Fa.dp(ctx, 12);
-        chScroll.setLayoutParams(chScrollLp);
-        root.addView(chScroll);
+        // 1. 2-Level Grade (هفتم | هشتم | نهم) -> Chapter Selector
+        root.addView(Fa.buildGradeChapterPicker(ctx, repo, resolvedKey, false, new Fa.OnChapterPick() {
+            @Override
+            public void onPick(String k) {
+                store.saveSelectedChapter(k);
+                activeLessonId = "l1";
+                renderContent(root, scroll);
+            }
+        }));
 
         // 2. Website-Synced Illustrated Chapter Header Card (madar.css tokens)
+        int grade = repo.getGradeForChapter(resolvedKey);
         int cStart = Color.parseColor("#4F46E5"), cEnd = Color.parseColor("#4338CA");
-        if ("g7-ch4".equals(resolvedKey)) { cStart = Color.parseColor("#0369A1"); cEnd = Color.parseColor("#075985"); }
-        else if ("g7-ch5".equals(resolvedKey)) { cStart = Color.parseColor("#047857"); cEnd = Color.parseColor("#065F46"); }
+        if (grade == 7) { cStart = Color.parseColor("#0369A1"); cEnd = Color.parseColor("#075985"); }
+        else if (grade == 8) { cStart = Color.parseColor("#4F46E5"); cEnd = Color.parseColor("#4338CA"); }
+        else if (grade == 9) { cStart = Color.parseColor("#047857"); cEnd = Color.parseColor("#065F46"); }
+        if ("g7-ch5".equals(resolvedKey)) { cStart = Color.parseColor("#047857"); cEnd = Color.parseColor("#065F46"); }
         else if ("g9-ch4".equals(resolvedKey)) { cStart = Color.parseColor("#B45309"); cEnd = Color.parseColor("#92400E"); }
 
         LinearLayout headCard = Fa.makeCard(ctx);

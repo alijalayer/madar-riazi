@@ -213,10 +213,11 @@ public class ApiClient {
                 updated = true;
             }
         }
-        for (String key : CurriculumRepo.CHAPTER_ORDER) {
-            ApiResult pRes = requestJson("/api/public/practice/" + key, "GET", null);
+        String activeKey = store.getSelectedChapter();
+        if (activeKey != null && !activeKey.isEmpty()) {
+            ApiResult pRes = requestJson("/api/public/practice/" + activeKey, "GET", null);
             if (pRes.ok() && pRes.json != null) {
-                store.saveLivePracticeJson(key, pRes.json.toString());
+                store.saveLivePracticeJson(activeKey, pRes.json.toString());
                 updated = true;
             }
         }
