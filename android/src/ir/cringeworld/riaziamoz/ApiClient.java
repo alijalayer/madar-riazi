@@ -23,7 +23,7 @@ import java.util.Map;
 public class ApiClient {
 
     public static final String PRIMARY_BASE = "https://riazi.cringeworld.ir";
-    public static final String FALLBACK_BASE = "http://79.127.85.195";
+    public static final String FALLBACK_BASE = "http://91.220.113.69";
     public static final String VOICE_STATE_URL = "https://voice-test.cringeworld.ir/api/state";
 
     private final Context ctx;
