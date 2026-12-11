@@ -247,17 +247,25 @@
           const meta = classifySharedFile(activeFile);
           const viewUrl = authedFileUrl(activeFile.url, false);
           const dlUrl = authedFileUrl(activeFile.url, true);
+          const previewUrl = activeFile.previewUrl ? authedFileUrl(activeFile.previewUrl, false) : '';
+          const renderPdfStage = (pdfSrc, extraDlHtml = '') => `
+            <div style="display:flex; flex-direction:column; gap:8px;">
+              <iframe src="${esc(pdfSrc)}" style="width:100%; height:62vh; border:0; border-radius:10px; background:#fff;"></iframe>
+              <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
+                <a href="${esc(pdfSrc)}" target="_blank" rel="noopener" class="wb-btn wb-btn-primary" style="text-decoration:none;">↗️ باز کردن کامل (مناسب آیفون و موبایل)</a>
+                ${extraDlHtml}
+              </div>
+            </div>
+          `;
           if (meta.type === 'img') {
             docBody.innerHTML = `<img src="${esc(viewUrl)}" alt="${esc(activeFile.name)}" style="max-width:100%; max-height:65vh; border-radius:10px; display:block; margin:0 auto;" />`;
           } else if (meta.type === 'pdf') {
-            docBody.innerHTML = `
-              <div style="display:flex; flex-direction:column; gap:8px;">
-                <iframe src="${esc(viewUrl)}" style="width:100%; height:62vh; border:0; border-radius:10px; background:#fff;"></iframe>
-                <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
-                  <a href="${esc(viewUrl)}" target="_blank" rel="noopener" class="wb-btn wb-btn-primary" style="text-decoration:none;">↗️ باز کردن کامل PDF (مناسب آیفون و موبایل)</a>
-                </div>
-              </div>
-            `;
+            docBody.innerHTML = renderPdfStage(viewUrl);
+          } else if (previewUrl) {
+            docBody.innerHTML = renderPdfStage(
+              previewUrl,
+              `<a href="${esc(dlUrl)}" download="${esc(activeFile.name)}" class="wb-btn" style="text-decoration:none;">⬇️ دریافت فایل اصلی ${esc(meta.badge)}</a>`
+            );
           } else if (meta.type === 'vid') {
             docBody.innerHTML = `<video src="${esc(viewUrl)}" controls playsinline style="width:100%; max-height:65vh; border-radius:10px; background:#000;"></video>`;
           } else if (meta.type === 'aud') {
@@ -369,7 +377,7 @@
       }
       ac.screenSharing = Boolean(room.localParticipant.isScreenShareEnabled);
       if (btn) {
-        btn.textContent = ac.screenSharing ? '⏹️ توقف اشتراک صفحه' : '🖥️ اشتراک صفحه';
+        btn.textContent = ac.screenSharing ? '⏹️ توقف اشتراک‌گذاری' : '🖥️ اشتراک‌گذاری';
         btn.classList.toggle('btn-gold', ac.screenSharing);
         btn.classList.toggle('btn-ghost', !ac.screenSharing);
       }
@@ -389,7 +397,7 @@
             ac.screenSharing = false;
             room.localParticipant.setScreenShareEnabled(false).catch(() => {});
             if (btn) {
-              btn.textContent = '🖥️ اشتراک صفحه';
+              btn.textContent = '🖥️ اشتراک‌گذاری';
               btn.classList.remove('btn-gold');
               btn.classList.add('btn-ghost');
             }
@@ -413,7 +421,7 @@
     } catch {
       ac.screenSharing = false;
       if (btn) {
-        btn.textContent = '🖥️ اشتراک صفحه';
+        btn.textContent = '🖥️ اشتراک‌گذاری';
         btn.classList.remove('btn-gold');
         btn.classList.add('btn-ghost');
       }
@@ -1129,7 +1137,7 @@
       $('ac-rec-ready-bar')?.classList.add('hidden');
       const screenBtn = $('ac-screen-btn');
       if (screenBtn) {
-        screenBtn.textContent = '🖥️ اشتراک صفحه';
+        screenBtn.textContent = '🖥️ اشتراک‌گذاری';
         screenBtn.classList.remove('btn-gold');
         screenBtn.classList.add('btn-ghost');
       }
