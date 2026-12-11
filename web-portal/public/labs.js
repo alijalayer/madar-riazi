@@ -2130,9 +2130,1014 @@
     );
   }
 
+  // ==========================================================================
+  // GRADE 6 INTERACTIVE STUDY LABS (Science, Farsi, Negaresh, Social Studies)
+  // ==========================================================================
+  function escHtml(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
+  function extractChapterFlashcards(ch) {
+    const cards = [];
+    const lessons = Array.isArray(ch && ch.lessons) ? ch.lessons : [];
+    for (const l of lessons) {
+      if (l.goldenRule) {
+        cards.push({
+          tag: l.num || 'نکته طلایی',
+          front: `نکته طلایی «${l.title}» چیست؟`,
+          back: l.goldenRule,
+        });
+      }
+      if (Array.isArray(l.tryIt)) {
+        for (const t of l.tryIt) {
+          if (t && t.q && t.a) {
+            cards.push({ tag: `${l.num || 'درس'} • تمرین فوری`, front: t.q, back: t.a });
+          }
+        }
+      } else if (l.tryIt && l.tryIt.q && l.tryIt.a) {
+        cards.push({ tag: `${l.num || 'درس'} • تمرین فوری`, front: l.tryIt.q, back: l.tryIt.a });
+      }
+      if (Array.isArray(l.examples)) {
+        for (const ex of l.examples.slice(0, 2)) {
+          if (ex && ex.q) {
+            const ans = Array.isArray(ex.steps) ? ex.steps.join(' ← ') : String(ex.a || ex.answer || '');
+            if (ans) cards.push({ tag: `${l.num || 'درس'} • مثال`, front: ex.q, back: ans });
+          }
+        }
+      }
+      if (Array.isArray(l.traps) && l.traps[0]) {
+        cards.push({
+          tag: `${l.num || 'درس'} • تله امتحانی`,
+          front: `مهم‌ترین تله امتحانی در «${l.title}» کدام است؟`,
+          back: l.traps[0],
+        });
+      }
+    }
+    if (!cards.length) {
+      cards.push({
+        tag: 'مرور فصل',
+        front: `هدف اصلی ${ch?.title || 'این فصل'} چیست؟`,
+        back: ch?.subtitle || 'یادگیری مفهومی نکات کلیدی فصل و آمادگی برای ارزشیابی.',
+      });
+    }
+    return cards;
+  }
+
+  function renderFlashcardDeck(box, ch, accentColor, headingText) {
+    const cards = extractChapterFlashcards(ch);
+    let idx = 0;
+    let flipped = false;
+    const known = new Set();
+
+    const draw = () => {
+      const c = cards[idx];
+      const pct = Math.round((known.size / cards.length) * 100);
+      box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
+          <div>
+            <h4 style="margin:0 0 4px;">${headingText}</h4>
+            <p class="muted" style="margin:0; font-size:0.84rem;">روی کارت کلیک کن تا پاسخ نمایش داده شود؛ سپس کارت‌هایی را که بلد شدی علامت بزن.</p>
+          </div>
+          <span class="chip chip-emerald">تسلط: ${fa(known.size)} از ${fa(cards.length)} (${fa(pct)}٪)</span>
+        </div>
+        <div style="height:8px; background:#e2e8f0; border-radius:999px; overflow:hidden; margin-bottom:14px;">
+          <div style="height:100%; width:${pct}%; background:${accentColor}; transition:width 0.25s ease;"></div>
+        </div>
+        <div id="g6-fc-card" style="cursor:pointer; min-height:175px; padding:22px 20px; border-radius:16px; border:2px solid ${flipped ? '#10b981' : '#c7d2fe'}; background:${flipped ? 'linear-gradient(135deg,#ecfdf5 0%,#ffffff 100%)' : 'linear-gradient(135deg,#eef2ff 0%,#ffffff 100%)'}; display:flex; flex-direction:column; justify-content:center; gap:10px; transition:all 0.2s ease;">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+            <span class="chip ${flipped ? 'chip-emerald' : 'chip-indigo'}">${escHtml(c.tag)}</span>
+            <span style="font-size:0.8rem; color:#64748b; font-weight:700;">کارت ${fa(idx + 1)} از ${fa(cards.length)} • ${flipped ? 'پاسخ' : 'سوال (برای دیدن پاسخ کلیک کن)'}</span>
+          </div>
+          <div style="font-size:1.02rem; font-weight:800; color:#0f172a; line-height:1.9;">
+            ${escHtml(flipped ? c.back : c.front)}
+          </div>
+        </div>
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-top:14px;">
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-outline btn-sm" id="g6-fc-prev">▶ کارت قبلی</button>
+            <button type="button" class="btn btn-primary btn-sm" id="g6-fc-flip">${flipped ? 'نمایش سوال' : '👁️ نمایش پاسخ'}</button>
+            <button type="button" class="btn btn-outline btn-sm" id="g6-fc-next">کارت بعدی ◀</button>
+          </div>
+          <button type="button" class="btn btn-sm ${known.has(idx) ? 'btn-emerald' : 'btn-outline'}" id="g6-fc-known">
+            ${known.has(idx) ? '✅ بلدم (تأیید شده)' : '✓ این نکته را یاد گرفتم'}
+          </button>
+        </div>
+      `;
+      box.querySelector('#g6-fc-card').addEventListener('click', () => { flipped = !flipped; draw(); });
+      box.querySelector('#g6-fc-flip').addEventListener('click', () => { flipped = !flipped; draw(); });
+      box.querySelector('#g6-fc-prev').addEventListener('click', () => {
+        idx = (idx - 1 + cards.length) % cards.length;
+        flipped = false;
+        draw();
+      });
+      box.querySelector('#g6-fc-next').addEventListener('click', () => {
+        idx = (idx + 1) % cards.length;
+        flipped = false;
+        draw();
+      });
+      box.querySelector('#g6-fc-known').addEventListener('click', () => {
+        if (known.has(idx)) known.delete(idx);
+        else {
+          known.add(idx);
+          if (idx + 1 < cards.length) { idx++; flipped = false; }
+        }
+        draw();
+      });
+    };
+    draw();
+  }
+
+  function renderConceptMatcher(box, ch, headingText) {
+    const lessons = Array.isArray(ch && ch.lessons) ? ch.lessons : [];
+    const items = [];
+    for (const l of lessons) {
+      const kps = Array.isArray(l.keyPoints) ? l.keyPoints : [];
+      for (const kp of kps.slice(0, 2)) {
+        if (kp) items.push({ text: kp, lessonId: l.id, lessonTitle: `${l.num}: ${l.title}` });
+      }
+      if (!kps.length && l.goldenRule) {
+        items.push({ text: l.goldenRule, lessonId: l.id, lessonTitle: `${l.num}: ${l.title}` });
+      }
+    }
+    if (lessons.length < 2 || !items.length) {
+      box.innerHTML = `<p class="muted">برای این فصل از بخش کارت‌های مرور و ابزار تعاملی استفاده کنید.</p>`;
+      return;
+    }
+    let cur = 0;
+    let score = 0;
+    let picked = null;
+
+    const draw = () => {
+      const item = items[cur];
+      const finished = cur >= items.length;
+      if (finished) {
+        box.innerHTML = `
+          <div style="text-align:center; padding:18px 10px;">
+            <div style="font-size:2rem; margin-bottom:6px;">🏆</div>
+            <h4 style="margin:0 0 6px;">آفرین! مرور تطبیقی فصل تمام شد</h4>
+            <p style="margin:0 0 14px; color:#475569;">امتیاز شما: <strong>${fa(score)} از ${fa(items.length)}</strong></p>
+            <button type="button" class="btn btn-primary btn-sm" id="g6-cm-restart">شروع مجدد تمرین تطبیقی</button>
+          </div>
+        `;
+        box.querySelector('#g6-cm-restart').addEventListener('click', () => {
+          cur = 0; score = 0; picked = null; draw();
+        });
+        return;
+      }
+      box.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+          <h4 style="margin:0;">${headingText}</h4>
+          <span class="chip chip-indigo">سوال ${fa(cur + 1)} از ${fa(items.length)} • امتیاز: ${fa(score)}</span>
+        </div>
+        <div style="padding:14px 16px; border-radius:14px; background:#f8fafc; border:1px solid #e2e8f0; border-right:4px solid var(--indigo); margin-bottom:14px; line-height:1.9; font-weight:700; color:#0f172a;">
+          «${escHtml(item.text)}»
+        </div>
+        <p class="muted" style="margin:0 0 10px; font-size:0.85rem;">این نکته مربوط به کدام درس از این فصل است؟</p>
+        <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(200px,1fr)); gap:8px;">
+          ${lessons.map((l) => {
+            let cls = 'btn-outline';
+            if (picked !== null) {
+              if (l.id === item.lessonId) cls = 'btn-emerald';
+              else if (l.id === picked) cls = 'btn-danger';
+            }
+            return `<button type="button" class="btn btn-sm ${cls} g6-cm-opt" data-lid="${escHtml(l.id)}" style="justify-content:flex-start; text-align:right;">${escHtml(l.num)}: ${escHtml(l.title)}</button>`;
+          }).join('')}
+        </div>
+        ${picked !== null ? `
+          <div style="margin-top:12px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+            <span style="font-weight:800; color:${picked === item.lessonId ? '#059669' : '#dc2626'};">
+              ${picked === item.lessonId ? '✅ کاملاً درست بود!' : `❌ پاسخ درست: ${escHtml(item.lessonTitle)}`}
+            </span>
+            <button type="button" class="btn btn-primary btn-sm" id="g6-cm-next">سوال بعدی ←</button>
+          </div>
+        ` : ''}
+      `;
+      if (picked === null) {
+        box.querySelectorAll('.g6-cm-opt').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            picked = btn.dataset.lid;
+            if (picked === item.lessonId) score++;
+            draw();
+          });
+        });
+      } else {
+        box.querySelector('#g6-cm-next').addEventListener('click', () => {
+          cur++; picked = null; draw();
+        });
+      }
+    };
+    draw();
+  }
+
+  function renderStars(score, total) {
+    const ratio = total > 0 ? score / total : 0;
+    const stars = ratio >= 0.85 ? 3 : ratio >= 0.55 ? 2 : score > 0 ? 1 : 0;
+    return '⭐'.repeat(stars) + '☆'.repeat(3 - stars);
+  }
+
+  // 1) Grade 6 Science Lab (Light Reflection SVG + Physical/Chemical Sorter + Density + Flashcards)
+  function renderG6ScienceLab(stage, ch) {
+    const sorterItems = [
+      { icon: '📄', text: 'تا زدن و ساختن موشک کاغذی', type: 'phys', why: 'شکل کاغذ عوض شد اما جنس آن هنوز کاغذ است (فیزیکی).' },
+      { icon: '🔥', text: 'سوختن چوب در شومینه و تبدیل به خاکستر', type: 'chem', why: 'ماده‌های جدیدی مثل خاکستر و دود ساخته می‌شوند (شیمیایی).' },
+      { icon: '🧊', text: 'ذوب شدن یخ در لیوان آب', type: 'phys', why: 'فقط حالت ماده از جامد به مایع عوض شد؛ هنوز آب است (فیزیکی).' },
+      { icon: '⛓️', text: 'زنگ زدن میخ آهنی در هوای مرطوب', type: 'chem', why: 'آهن با اکسیژن و رطوبت واکنش می‌دهد و زنگ آهن می‌سازد (شیمیایی).' },
+      { icon: '🍬', text: 'حل شدن شکر در چای گرم', type: 'phys', why: 'ذرات شکر در آب پخش می‌شوند و ماده جدیدی ساخته نمی‌شود (فیزیکی).' },
+      { icon: '🍞', text: 'پختن خمیر نان در تنور داغ', type: 'chem', why: 'با گرما ساختار خمیر تغییر می‌کند و دیگر به خمیر برنمی‌گردد (شیمیایی).' },
+      { icon: '🥛', text: 'ترش شدن شیر بیرون از یخچال', type: 'chem', why: 'باکتری‌ها ماده جدیدی با طعم ترش تولید می‌کنند (شیمیایی).' },
+      { icon: '✂️', text: 'بریدن مقوا با قیچی', type: 'phys', why: 'فقط اندازه مقوا کوچک‌تر شده و جنس آن تغییری نکرده است (فیزیکی).' },
+    ];
+
+    renderTabs(
+      stage,
+      `آزمایشگاه تصویری علوم ششم — ${ch?.title || 'علوم تجربی'}`,
+      'با شبیه‌ساز آینه و پرتو نور بازی کن، در بازی تغییر فیزیکی و شیمیایی ستاره بگیر و مفاهیم فصل را مرور کن!',
+      [
+        {
+          id: 'sci-light',
+          icon: '🪞',
+          label: 'شبیه‌ساز بازتاب نور و آینه (SVG)',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">شبیه‌ساز زنده قانون بازتاب نور در آینه تخت 🪞</h4>
+              <p class="muted" style="margin:0 0 10px; font-size:0.86rem;">زاویه تابش پرتو نور را با اسلایدر تغییر بده تا زاویه بازتاب و مسیر پرتوها را به صورت زنده ببینی!</p>
+              <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+                <button type="button" class="btn btn-outline btn-sm sci-ang-pre" data-a="20">زاویه ۲۰°</button>
+                <button type="button" class="btn btn-outline btn-sm sci-ang-pre" data-a="45">زاویه ۴۵° (نیمه)</button>
+                <button type="button" class="btn btn-outline btn-sm sci-ang-pre" data-a="65">زاویه ۶۵°</button>
+                <button type="button" class="btn btn-outline btn-sm sci-ang-pre" data-a="0">تابش عمودی ۰°</button>
+              </div>
+              <label class="field"><span>زاویه تابش (نسبت به خط عمود): <strong id="sci-ang-val">۴۰°</strong></span><input id="sci-ang" type="range" min="0" max="75" value="40" /></label>
+              <div id="sci-light-svg" style="margin-top:12px; background:linear-gradient(180deg,#eff6ff 0%,#ffffff 100%); border:2px solid #bfdbfe; border-radius:16px; padding:12px; text-align:center;" dir="ltr"></div>
+              <div id="sci-light-steps"></div>
+            `;
+            const draw = () => {
+              const deg = Number(box.querySelector('#sci-ang').value);
+              box.querySelector('#sci-ang-val').textContent = `${fa(deg)}°`;
+              const rad = (deg * Math.PI) / 180;
+              const cx = 200, cy = 178, len = 138;
+              const ix = cx - len * Math.sin(rad);
+              const iy = cy - len * Math.cos(rad);
+              const rx = cx + len * Math.sin(rad);
+              const ry = cy - len * Math.cos(rad);
+              const arcR = 44;
+              const aix = cx - arcR * Math.sin(rad);
+              const aiy = cy - arcR * Math.cos(rad);
+              const arx = cx + arcR * Math.sin(rad);
+              const ary = cy - arcR * Math.cos(rad);
+              box.querySelector('#sci-light-svg').innerHTML = `
+                <svg viewBox="0 0 400 212" style="width:100%; max-width:420px; height:auto; display:block; margin:0 auto; font-family:'Vazirmatn',sans-serif;">
+                  <rect x="44" y="178" width="312" height="12" rx="6" fill="#38bdf8" stroke="#0284c7" stroke-width="2"/>
+                  <line x1="200" y1="26" x2="200" y2="178" stroke="#94a3b8" stroke-width="2" stroke-dasharray="6 4"/>
+                  <text x="200" y="18" text-anchor="middle" fill="#64748b" font-size="11" font-weight="800">خط عمود بر آینه</text>
+                  ${deg > 0 ? `<path d="M ${aix.toFixed(1)} ${aiy.toFixed(1)} A ${arcR} ${arcR} 0 0 1 200 ${cy - arcR}" fill="none" stroke="#f59e0b" stroke-width="3"/>` : ''}
+                  ${deg > 0 ? `<path d="M 200 ${cy - arcR} A ${arcR} ${arcR} 0 0 1 ${arx.toFixed(1)} ${ary.toFixed(1)}" fill="none" stroke="#ef4444" stroke-width="3"/>` : ''}
+                  <line x1="${ix.toFixed(1)}" y1="${iy.toFixed(1)}" x2="${cx}" y2="${cy}" stroke="#f59e0b" stroke-width="4.5" stroke-linecap="round"/>
+                  <line x1="${cx}" y1="${cy}" x2="${rx.toFixed(1)}" y2="${ry.toFixed(1)}" stroke="#ef4444" stroke-width="4.5" stroke-linecap="round"/>
+                  <circle cx="${ix.toFixed(1)}" cy="${iy.toFixed(1)}" r="9" fill="#facc15" stroke="#ca8a04" stroke-width="2"/>
+                  <circle cx="${cx}" cy="${cy}" r="5" fill="#0f172a"/>
+                  <text x="${Math.max(54, ix - 8).toFixed(1)}" y="${Math.max(36, iy - 14).toFixed(1)}" text-anchor="middle" fill="#b45309" font-size="12" font-weight="800">پرتو تابش (${fa(deg)}°)</text>
+                  <text x="${Math.min(346, rx + 8).toFixed(1)}" y="${Math.max(36, ry - 14).toFixed(1)}" text-anchor="middle" fill="#dc2626" font-size="12" font-weight="800">پرتو بازتاب (${fa(deg)}°)</text>
+                  <text x="200" y="206" text-anchor="middle" fill="#0369a1" font-size="12" font-weight="800">سطح آینه تخت</text>
+                </svg>
+              `;
+              const totalAngle = deg * 2;
+              const mirrorAngle = 90 - deg;
+              box.querySelector('#sci-light-steps').innerHTML = stepsBox('تحلیل علمی بازتاب نور', [
+                `<strong>قانون بازتاب:</strong> زاویه تابش (<strong>${fa(deg)}°</strong>) همیشه دقیقاً برابر زاویه بازتاب (<strong>${fa(deg)}°</strong>) است!`,
+                `<strong>زاویه بین پرتو تابش و بازتاب:</strong> ${fa(deg)}° + ${fa(deg)}° = <strong>${fa(totalAngle)}°</strong>`,
+                deg === 0
+                  ? `<strong>حالت خاص عمودی:</strong> وقتی نور عمود بر آینه می‌تابد (۰°)، دقیقاً روی خودش برمی‌گردد!`
+                  : `<strong>زاویه پرتو با سطح آینه:</strong> ۹۰° − ${fa(deg)}° = <strong>${fa(mirrorAngle)}°</strong> ✓`,
+              ]);
+            };
+            box.querySelector('#sci-ang').addEventListener('input', draw);
+            box.querySelectorAll('.sci-ang-pre').forEach((b) => b.addEventListener('click', () => {
+              box.querySelector('#sci-ang').value = b.dataset.a;
+              draw();
+            }));
+            draw();
+          },
+        },
+        {
+          id: 'sci-sorter',
+          icon: '🎮',
+          label: 'بازی فیزیکی یا شیمیایی؟ ⭐',
+          render(box) {
+            let idx = 0, score = 0, picked = null;
+            const draw = () => {
+              if (idx >= sorterItems.length) {
+                box.innerHTML = `
+                  <div style="text-align:center; padding:20px 12px; background:linear-gradient(135deg,#ecfdf5 0%,#fef3c7 100%); border-radius:16px; border:2px solid #86efac;">
+                    <div style="font-size:2.3rem; margin-bottom:6px;">${renderStars(score, sorterItems.length)}</div>
+                    <h4 style="margin:0 0 6px; color:#065f46;">آفرین دانشمند کوچولو! بازی تمام شد 🎉</h4>
+                    <p style="margin:0 0 14px; font-weight:700; color:#334155;">امتیاز تو: <strong style="color:#059669;">${fa(score)} از ${fa(sorterItems.length)}</strong></p>
+                    <button type="button" class="btn btn-primary btn-sm" id="sci-sort-again">🔄 بازی دوباره</button>
+                  </div>
+                `;
+                box.querySelector('#sci-sort-again').addEventListener('click', () => { idx = 0; score = 0; picked = null; draw(); });
+                return;
+              }
+              const item = sorterItems[idx];
+              const pct = Math.round((idx / sorterItems.length) * 100);
+              box.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                  <h4 style="margin:0;">🎮 بازی تفکیک تغییر فیزیکی و شیمیایی</h4>
+                  <span class="chip chip-emerald">کارت ${fa(idx + 1)} از ${fa(sorterItems.length)} • امتیاز: ${fa(score)} ⭐</span>
+                </div>
+                <div style="height:8px; background:#e2e8f0; border-radius:999px; overflow:hidden; margin-bottom:14px;">
+                  <div style="height:100%; width:${pct}%; background:linear-gradient(90deg,#10b981,#f59e0b); transition:width .25s;"></div>
+                </div>
+                <div style="text-align:center; padding:22px 16px; border-radius:16px; background:linear-gradient(135deg,#f0f9ff 0%,#ffffff 100%); border:2px solid #bae6fd; margin-bottom:14px;">
+                  <div style="font-size:2.6rem; margin-bottom:8px;">${item.icon}</div>
+                  <div style="font-size:1.06rem; font-weight:800; color:#0f172a;">${escHtml(item.text)}</div>
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                  <button type="button" class="btn ${picked === null ? 'btn-outline' : item.type === 'phys' ? 'btn-emerald' : picked === 'phys' ? 'btn-danger' : 'btn-outline'} sci-sort-btn" data-t="phys" style="padding:14px; font-size:0.95rem; font-weight:800;">✂️ تغییر فیزیکی</button>
+                  <button type="button" class="btn ${picked === null ? 'btn-outline' : item.type === 'chem' ? 'btn-emerald' : picked === 'chem' ? 'btn-danger' : 'btn-outline'} sci-sort-btn" data-t="chem" style="padding:14px; font-size:0.95rem; font-weight:800;">🔥 تغییر شیمیایی</button>
+                </div>
+                ${picked !== null ? `
+                  <div style="margin-top:12px; padding:12px 14px; border-radius:12px; background:${picked === item.type ? '#ecfdf5' : '#fff1f2'}; border:1px solid ${picked === item.type ? '#86efac' : '#fecdd3'}; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <div style="font-size:0.88rem; font-weight:700; color:${picked === item.type ? '#065f46' : '#9f1239'};">
+                      ${picked === item.type ? '✅ عالی بود! ' : '❌ دقت کن: '}${escHtml(item.why)}
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" id="sci-sort-next">کارت بعدی ←</button>
+                  </div>
+                ` : ''}
+              `;
+              if (picked === null) {
+                box.querySelectorAll('.sci-sort-btn').forEach((b) => b.addEventListener('click', () => {
+                  picked = b.dataset.t;
+                  if (picked === item.type) score++;
+                  draw();
+                }));
+              } else {
+                box.querySelector('#sci-sort-next').addEventListener('click', () => { idx++; picked = null; draw(); });
+              }
+            };
+            draw();
+          },
+        },
+        {
+          id: 'sci-exp',
+          icon: '🔬',
+          label: 'شبیه‌ساز چگالی و شناوری',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">شبیه‌ساز چگالی (شناوری در آب)</h4>
+              <p class="muted" style="margin:0 0 12px; font-size:0.86rem;">جرم و حجم جسم را تغییر بده تا ببینی روی آب شناور می‌ماند یا فرومی‌رود (چگالی آب = ۱).</p>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px;">
+                <label class="field"><span>جرم جسم (گرم): <strong id="sci-mv">۱۲۰</strong></span><input id="sci-m" type="range" min="10" max="500" step="10" value="120" /></label>
+                <label class="field"><span>حجم جسم (سانتی‌مترمکعب): <strong id="sci-vv">۱۵۰</strong></span><input id="sci-v" type="range" min="20" max="400" step="10" value="150" /></label>
+              </div>
+              <div id="sci-visual" style="margin-top:14px; background:#f0f9ff; border:1px solid #bae6fd; border-radius:14px; padding:14px; text-align:center;"></div>
+              <div id="sci-steps"></div>
+            `;
+            const update = () => {
+              const m = Number(box.querySelector('#sci-m').value);
+              const v = Number(box.querySelector('#sci-v').value);
+              const d = m / v;
+              box.querySelector('#sci-mv').textContent = fa(m);
+              box.querySelector('#sci-vv').textContent = fa(v);
+              const floats = d < 1;
+              const neutral = Math.abs(d - 1) < 0.01;
+              const objY = floats ? 38 : neutral ? 78 : 114;
+              const statusText = floats ? '🟢 روی آب شناور می‌ماند (چگالی کمتر از آب)' : neutral ? '🟡 در میان آب معلق می‌ماند' : '🔴 در آب فرو می‌رود (چگالی بیشتر از آب)';
+              box.querySelector('#sci-visual').innerHTML = `
+                <svg viewBox="0 0 280 155" style="width:100%; max-width:290px; height:auto; display:block; margin:0 auto;">
+                  <rect x="40" y="18" width="200" height="125" rx="10" fill="#ffffff" stroke="#0284c7" stroke-width="3"/>
+                  <rect x="43" y="48" width="194" height="92" rx="6" fill="rgba(56,189,248,0.28)"/>
+                  <line x1="43" y1="48" x2="237" y2="48" stroke="#0284c7" stroke-width="2" stroke-dasharray="5 3"/>
+                  <rect x="112" y="${objY}" width="56" height="26" rx="6" fill="${floats ? '#10b981' : neutral ? '#f59e0b' : '#ef4444'}" stroke="#0f172a" stroke-width="1.5"/>
+                  <text x="140" y="${objY + 17}" text-anchor="middle" fill="#ffffff" font-size="11" font-weight="800">${fa(d.toFixed(2))}</text>
+                </svg>
+                <div style="font-weight:800; color:#0f172a; margin-top:8px;">${statusText}</div>
+              `;
+              box.querySelector('#sci-steps').innerHTML = stepsBox('محاسبه گام‌به‌گام آزمایش', [
+                `<strong>فرمول چگالی:</strong> چگالی = جرم ÷ حجم`,
+                `<strong>جایگذاری عددها:</strong> ${fa(m)} ÷ ${fa(v)} = <strong>${fa(d.toFixed(2))}</strong> گرم بر سانتی‌مترمکعب ✓`,
+              ]);
+            };
+            box.querySelectorAll('input').forEach((el) => el.addEventListener('input', update));
+            update();
+          },
+        },
+        {
+          id: 'sci-fc',
+          icon: '🗂️',
+          label: 'فلش‌کارت مفاهیم فصل',
+          render(box) {
+            renderFlashcardDeck(box, ch, '#059669', 'فلش‌کارت‌های مرور سریع علوم ششم');
+          },
+        },
+      ]
+    );
+  }
+
+  // 2) Grade 6 Farsi Lab (Synonym/Antonym/Proverb Card Match Game + Literary Analyzer + Flashcards)
+  function renderG6FarsiLab(stage, ch) {
+    const chKey = (ch && (ch.key || ch.id)) || 'g6-fa-ch1';
+    const chapterDecks = {
+      'g6-fa-ch1': [
+        { q: 'هم‌خانواده «علم»', a: 'عالم و معلم', tag: 'هم‌خانواده' },
+        { q: 'معنی «ستایش»', a: 'سپاس و نیایش', tag: 'مترادف' },
+        { q: '«چه آسمان زیبایی!»', a: 'جمله عاطفی (!)', tag: 'نوع جمله' },
+        { q: 'معنی «معرفت»', a: 'شناخت و آگاهی', tag: 'مترادف' },
+        { q: '«آیا درس را خواندی؟»', a: 'جمله پرسشی (؟)', tag: 'نوع جمله' },
+      ],
+      'g6-fa-ch2': [
+        { q: 'تعداد هجاهای «هوشیاری»', a: '۴ بخش (هو-ش-یا-ری)', tag: 'هجابندی' },
+        { q: 'کنایه «پشت دست داغ کردن»', a: 'توبه و تکرار نکردن', tag: 'کنایه' },
+        { q: 'نشانه جمع جانداران', a: 'پسوند «ان» (درختان)', tag: 'دستور' },
+        { q: 'متضاد «هوشیار»', a: 'غافل و بی‌خبر', tag: 'متضاد' },
+        { q: 'قهرمان هفت‌خان شاهنامه', a: 'رستم دستان', tag: 'ادبیات' },
+      ],
+      'g6-fa-ch3': [
+        { q: 'در «ای وطن!» کلمه «وطن»', a: 'منادا (مورد خطاب)', tag: 'ندا و منادا' },
+        { q: 'نشانه مکث کوتاه در جمله', a: 'ویرگول (،)', tag: 'نگارش' },
+        { q: 'نشانه نقل‌قول دقیق', a: 'گیومه (« »)', tag: 'نگارش' },
+        { q: 'مترادف «میهن»', a: 'سرزمین و وطن', tag: 'مترادف' },
+        { q: 'قهرمان مدافع آبادان', a: 'دریاقلی سورانی', tag: 'حماسه' },
+      ],
+      'g6-fa-ch4': [
+        { q: '«شهدا خورشیدند»', a: 'آرایه تشبیه', tag: 'آرایه ادبی' },
+        { q: 'نویسنده لغت‌نامه بزرگ', a: 'علامه دهخدا', tag: 'نام‌آوران' },
+        { q: 'قالب شعر با قافیه هر بیت جدا', a: 'قالب مثنوی', tag: 'قالب شعر' },
+        { q: 'مترادف «نام‌آور»', a: 'مشهور و سرشناس', tag: 'مترادف' },
+        { q: 'پزشک و فیلسوف ایرانی', a: 'ابوعلی سینا', tag: 'نام‌آوران' },
+      ],
+      'g6-fa-ch5': [
+        { q: '«درخت به نسیم لبخند زد»', a: 'شخصیت‌بخشی (تشخیص)', tag: 'آرایه ادبی' },
+        { q: 'گفت‌وگوی دو نماد در شعر', a: 'آرایه مناظره', tag: 'آرایه ادبی' },
+        { q: 'معنی «گران‌مایه»', a: 'باارزش و پربها', tag: 'مترادف' },
+        { q: 'متضاد «شجاعت»', a: 'ترس و بزدلی', tag: 'متضاد' },
+        { q: 'شاعر شعر «راز زندگی»', a: 'قیصر امین‌پور', tag: 'ادبیات' },
+      ],
+      'g6-fa-ch6': [
+        { q: '«دانایی و نادانی» کنار هم', a: 'آرایه تضاد', tag: 'آرایه ادبی' },
+        { q: 'ضرب‌المثل «کار نیکو کردن...»', a: 'از پر کردن (تمرین) است', tag: 'ضرب‌المثل' },
+        { q: 'متضاد «تاریکی»', a: 'روشنایی و نور', tag: 'متضاد' },
+        { q: 'وزیر دانای ایرانی', a: 'بزرگمهر حکیم', tag: 'ادبیات' },
+        { q: 'میوه درخت علم چیست؟', a: 'عمل کردن به دانش', tag: 'پیام درس' },
+      ],
+    };
+    const pairs = chapterDecks[chKey] || chapterDecks['g6-fa-ch1'];
+
+    const grammarSamples = [
+      { sentence: 'دانش‌آموز کوشا کتاب داستان را با دقت خواند.', nahad: 'دانش‌آموز کوشا', gozareh: 'کتاب داستان را با دقت خواند', feal: 'خواند (گذشته ساده)', device: 'ساختار جمله خبری و نقش نهاد و گزاره' },
+      { sentence: 'دل من از خوشحالی مثل پرنده‌ای در آسمان پرواز کرد.', nahad: 'دل من', gozareh: 'از خوشحالی مثل پرنده‌ای در آسمان پرواز کرد', feal: 'پرواز کرد (گذشته ساده)', device: 'آرایه «تشبیه» (دل به پرنده تشبیه شده است)' },
+      { sentence: 'درختان پاییزی با نسیم خنک صبحگاهی دست تکان می‌دادند.', nahad: 'درختان پاییزی', gozareh: 'با نسیم خنک صبحگاهی دست تکان می‌دادند', feal: 'دست تکان می‌دادند (گذشته استمراری)', device: 'آرایه «شخصیت‌بخشی / تشخیص» (دست تکان دادن درخت)' },
+      { sentence: 'شب تاریک رفت و روشنایی صبح همه جا را فرا گرفت.', nahad: 'شب تاریک / روشنایی صبح', gozareh: 'رفت / همه جا را فرا گرفت', feal: 'رفت، فرا گرفت', device: 'آرایه «تضاد» (شب و صبح، تاریک و روشنایی)' },
+    ];
+
+    renderTabs(
+      stage,
+      `کارگاه تصویری فارسی ششم — ${ch?.title || 'فارسی ششم'}`,
+      'با بازی کارت‌های هم‌معنی، متضاد و ضرب‌المثل ستاره جمع کن و آرایه‌های ادبی را یاد بگیر!',
+      [
+        {
+          id: 'fa-game',
+          icon: '🃏',
+          label: 'بازی تطبیق واژه و ضرب‌المثل ⭐',
+          render(box) {
+            const shuffledAnswers = [...pairs].map((p, i) => ({ idx: i, a: p.a })).sort((x, y) => ((x.idx * 7 + 3) % 5) - ((y.idx * 7 + 3) % 5));
+            let selectedQ = null;
+            const matched = new Set();
+            let mistakes = 0;
+            let feedback = 'روی یک کارت آبی (ستون راست) کلیک کن و بعد جفت درستش را در کارت‌های سبز (ستون چپ) پیدا کن!';
+
+            const draw = () => {
+              const done = matched.size === pairs.length;
+              if (done) {
+                const starsScore = Math.max(1, pairs.length - Math.floor(mistakes / 2));
+                box.innerHTML = `
+                  <div style="text-align:center; padding:20px 12px; background:linear-gradient(135deg,#eef2ff 0%,#ecfdf5 100%); border-radius:16px; border:2px solid #a5b4fc;">
+                    <div style="font-size:2.3rem; margin-bottom:6px;">${renderStars(starsScore, pairs.length)}</div>
+                    <h4 style="margin:0 0 6px; color:#312e81;">فوق‌العاده بود! همه جفت‌های فصل را پیدا کردی 🎉</h4>
+                    <p style="margin:0 0 14px; font-weight:700; color:#475569;">تعداد جفت‌های درست: <strong>${fa(pairs.length)} از ${fa(pairs.length)}</strong> | خطاها: ${fa(mistakes)}</p>
+                    <button type="button" class="btn btn-primary btn-sm" id="fa-game-reset">🔄 بازی مجدد</button>
+                  </div>
+                `;
+                box.querySelector('#fa-game-reset').addEventListener('click', () => {
+                  matched.clear(); selectedQ = null; mistakes = 0;
+                  feedback = 'یک کارت از ستون راست انتخاب کن!';
+                  draw();
+                });
+                return;
+              }
+              box.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                  <h4 style="margin:0;">🃏 بازی کارت‌های هم‌معنی، متضاد و آرایه‌های این فصل</h4>
+                  <span class="chip chip-indigo">جفت‌های پیدا شده: ${fa(matched.size)} از ${fa(pairs.length)} ⭐</span>
+                </div>
+                <div style="padding:10px 12px; border-radius:12px; background:#fefce8; border:1px solid #fde68a; color:#713f12; font-size:0.86rem; font-weight:700; margin-bottom:12px;">
+                  💡 ${escHtml(feedback)}
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+                  <div style="display:flex; flex-direction:column; gap:8px;">
+                    <div style="font-size:0.8rem; font-weight:800; color:#4f46e5;">۱. کارت پرسش (انتخاب کن)</div>
+                    ${pairs.map((p, i) => {
+                      const isDone = matched.has(i);
+                      const isSel = selectedQ === i;
+                      return `<button type="button" class="btn btn-sm fa-q-card" data-i="${i}" ${isDone ? 'disabled' : ''} style="justify-content:space-between; text-align:right; padding:11px 12px; border-radius:12px; border:2px solid ${isDone ? '#86efac' : isSel ? '#4f46e5' : '#c7d2fe'}; background:${isDone ? '#ecfdf5' : isSel ? '#eef2ff' : '#ffffff'}; color:#0f172a; font-weight:800; opacity:${isDone ? '0.6' : '1'};">
+                        <span>${isDone ? '✅ ' : ''}${escHtml(p.q)}</span>
+                        <span style="font-size:0.72rem; background:#e0e7ff; color:#3730a3; padding:2px 7px; border-radius:999px;">${escHtml(p.tag)}</span>
+                      </button>`;
+                    }).join('')}
+                  </div>
+                  <div style="display:flex; flex-direction:column; gap:8px;">
+                    <div style="font-size:0.8rem; font-weight:800; color:#059669;">۲. کارت پاسخ هم‌جفت</div>
+                    ${shuffledAnswers.map((item) => {
+                      const isDone = matched.has(item.idx);
+                      return `<button type="button" class="btn btn-sm fa-a-card" data-i="${item.idx}" ${isDone ? 'disabled' : ''} style="justify-content:flex-start; text-align:right; padding:11px 12px; border-radius:12px; border:2px solid ${isDone ? '#86efac' : '#a7f3d0'}; background:${isDone ? '#ecfdf5' : '#f0fdf4'}; color:#064e3b; font-weight:800; opacity:${isDone ? '0.6' : '1'};">
+                        ${isDone ? '⭐ ' : '🎯 '}${escHtml(item.a)}
+                      </button>`;
+                    }).join('')}
+                  </div>
+                </div>
+              `;
+              box.querySelectorAll('.fa-q-card').forEach((b) => b.addEventListener('click', () => {
+                selectedQ = Number(b.dataset.i);
+                feedback = `کارت «${pairs[selectedQ].q}» انتخاب شد؛ حالا جفت درستش را از ستون سبز بزن!`;
+                draw();
+              }));
+              box.querySelectorAll('.fa-a-card').forEach((b) => b.addEventListener('click', () => {
+                if (selectedQ === null) {
+                  feedback = 'اول یکی از کارت‌های ستون راست (آبی) را انتخاب کن!';
+                  draw();
+                  return;
+                }
+                const ansIdx = Number(b.dataset.i);
+                if (ansIdx === selectedQ) {
+                  matched.add(selectedQ);
+                  feedback = `✅ آفرین! «${pairs[selectedQ].q}» ← «${pairs[selectedQ].a}» کاملاً درست است!`;
+                  selectedQ = null;
+                } else {
+                  mistakes++;
+                  feedback = '❌ این دو کارت جفت هم نیستند؛ یک بار دیگر با دقت امتحان کن!';
+                }
+                draw();
+              }));
+            };
+            draw();
+          },
+        },
+        {
+          id: 'fa-grammar',
+          icon: '✨',
+          label: 'تحلیلگر جمله و آرایه ادبی',
+          render(box) {
+            let sIdx = 0;
+            const draw = () => {
+              const s = grammarSamples[sIdx];
+              box.innerHTML = `
+                <h4 style="margin:0 0 6px;">کارگاه تشخیص نهاد، گزاره و آرایه‌های ادبی</h4>
+                <p class="muted" style="margin:0 0 12px; font-size:0.85rem;">یکی از جمله‌های نمونه را انتخاب کن تا تحلیل رنگی و گام‌به‌گام آن نمایش داده شود:</p>
+                <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:12px;">
+                  ${grammarSamples.map((_, i) => `<button type="button" class="btn btn-sm ${i === sIdx ? 'btn-primary' : 'btn-outline'} fa-s-btn" data-i="${i}">جمله ${fa(i + 1)}</button>`).join('')}
+                </div>
+                <div style="padding:16px; border-radius:14px; background:linear-gradient(135deg,#eef2ff,#fdf4ff); border:2px solid #c7d2fe; font-size:1.05rem; font-weight:800; color:#1e1b4b; line-height:1.9;">
+                  «${escHtml(s.sentence)}»
+                </div>
+                ${stepsBox('تحلیل گام‌به‌گام جمله', [
+                  `<strong>نهاد (کسی یا چیزی که درباره آن خبر می‌دهیم):</strong> <span style="color:var(--indigo); font-weight:800;">${escHtml(s.nahad)}</span>`,
+                  `<strong>گزاره (خبری که درباره نهاد می‌دهیم):</strong> ${escHtml(s.gozareh)}`,
+                  `<strong>فعل و زمان آن:</strong> ${escHtml(s.feal)}`,
+                  `<strong>نکته ادبی / آرایه:</strong> <span style="color:#059669; font-weight:800;">${escHtml(s.device)}</span>`,
+                ])}
+              `;
+              box.querySelectorAll('.fa-s-btn').forEach((b) => {
+                b.addEventListener('click', () => { sIdx = Number(b.dataset.i); draw(); });
+              });
+            };
+            draw();
+          },
+        },
+        {
+          id: 'fa-fc',
+          icon: '📖',
+          label: 'فلش‌کارت واژگان و نکات فصل',
+          render(box) {
+            renderFlashcardDeck(box, ch, '#4f46e5', 'فلش‌کارت واژگان، املا و دانش زبانی فارسی ششم');
+          },
+        },
+      ]
+    );
+  }
+
+  // 3) Grade 6 Negaresh Lab (Spelling Trap Game + Click-to-Build Sentence Workshop + Essay Builder)
+  function renderG6NegareshLab(stage, ch) {
+    const spellingTraps = [
+      { prompt: 'بچه‌ها در ...... مدرسه ورزش می‌کردند.', ok: 'حیاط', bad: 'حیات', why: '«حیاط» با «ط» به معنی محوطه است؛ «حیات» به معنی زندگی است.' },
+      { prompt: 'شکل درست در انشا (زبان معیار) کدام است؟', ok: 'می‌خواهم به خانه بروم.', bad: 'می‌خوام برم خونه.', why: 'در نگارش از زبان معیار استفاده می‌کنیم و کلمات را نمی‌شکنیم.' },
+      { prompt: 'گل رز زیباست اما ...... تیز دارد.', ok: 'خار', bad: 'خوار', why: '«خار» به معنی تیغ گیاه است؛ «خوار» یعنی پست و بی‌ارزش.' },
+      { prompt: 'دانش‌آموز ...... اردوی علمی را برای کلاس خواند.', ok: 'گزارش', bad: 'گذارش', why: '«گزارش» (شرح رویداد) همیشه با «ز» نوشته می‌شود.' },
+      { prompt: 'کمک به دیگران کار نیک و ...... بزرگی دارد.', ok: 'ثواب', bad: 'صواب', why: '«ثواب» با «ث» به معنی پاداش نیک است؛ «صواب» به معنی درست است.' },
+      { prompt: '...... سالم باعث نشاط و رشد بدن می‌شود.', ok: 'غذای', bad: 'قضای', why: '«غذا» (خوراکی) با «غ» و «ذ» نوشته می‌شود.' },
+    ];
+
+    const sentencePuzzles = [
+      { words: ['دانش‌آموز', 'کوشا', 'هر', 'روز', 'کتاب', 'می‌خواند.'], hint: 'نهاد (دانش‌آموز کوشا) در اول و فعل (می‌خواند.) در پایان جمله!' },
+      { words: ['درختان', 'سبز', 'هوای', 'شهر', 'را', 'پاک', 'می‌کنند.'], hint: 'ابتدا نهاد (درختان سبز) و در آخر فعل (می‌کنند.) را بگذار.' },
+      { words: ['ما', 'با', 'مشورت', 'تصمیم', 'درست', 'می‌گیریم.'], hint: 'از واژه «ما» شروع کن و با «می‌گیریم.» تمام کن.' },
+      { words: ['ایران', 'سرزمین', 'زیبا', 'و', 'پرافتخار', 'ماست.'], hint: 'یک جمله خبری زیبا درباره میهن بساز!' },
+    ];
+
+    renderTabs(
+      stage,
+      `کارگاه تصویری نگارش و املا ششم — ${ch?.title || 'نگارش ششم'}`,
+      'تله‌های املایی پایه ششم را شکار کن، با کلیک روی کلمه‌ها جمله استاندارد بساز و انشای سه‌بخشی بنویس!',
+      [
+        {
+          id: 'neg-spell',
+          icon: '🎯',
+          label: 'شکار تله‌های املایی ⭐',
+          render(box) {
+            let idx = 0, score = 0, picked = null;
+            const draw = () => {
+              if (idx >= spellingTraps.length) {
+                box.innerHTML = `
+                  <div style="text-align:center; padding:20px 12px; background:linear-gradient(135deg,#fffbeb 0%,#ecfdf5 100%); border-radius:16px; border:2px solid #fde68a;">
+                    <div style="font-size:2.3rem; margin-bottom:6px;">${renderStars(score, spellingTraps.length)}</div>
+                    <h4 style="margin:0 0 6px; color:#92400e;">آفرین شکارچی املا! 🎉</h4>
+                    <p style="margin:0 0 14px; font-weight:700; color:#334155;">امتیاز تو: <strong style="color:#059669;">${fa(score)} از ${fa(spellingTraps.length)}</strong></p>
+                    <button type="button" class="btn btn-primary btn-sm" id="neg-sp-again">🔄 تمرین دوباره</button>
+                  </div>
+                `;
+                box.querySelector('#neg-sp-again').addEventListener('click', () => { idx = 0; score = 0; picked = null; draw(); });
+                return;
+              }
+              const q = spellingTraps[idx];
+              const opts = idx % 2 === 0 ? [q.ok, q.bad] : [q.bad, q.ok];
+              box.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                  <h4 style="margin:0;">🎯 شکار تله‌های املایی و درست‌نویسی پایه ششم</h4>
+                  <span class="chip chip-indigo">سوال ${fa(idx + 1)} از ${fa(spellingTraps.length)} • امتیاز: ${fa(score)} ⭐</span>
+                </div>
+                <div style="padding:18px 16px; border-radius:14px; background:#fffbeb; border:2px solid #fde68a; font-size:1.05rem; font-weight:800; color:#78350f; margin-bottom:12px;">
+                  ✍️ ${escHtml(q.prompt)}
+                </div>
+                <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
+                  ${opts.map((o) => {
+                    let cls = 'btn-outline';
+                    if (picked !== null) {
+                      if (o === q.ok) cls = 'btn-emerald';
+                      else if (o === picked) cls = 'btn-danger';
+                    }
+                    return `<button type="button" class="btn ${cls} neg-sp-opt" data-v="${escHtml(o)}" style="padding:14px; font-size:0.98rem; font-weight:800;">${escHtml(o)}</button>`;
+                  }).join('')}
+                </div>
+                ${picked !== null ? `
+                  <div style="margin-top:12px; padding:12px 14px; border-radius:12px; background:${picked === q.ok ? '#ecfdf5' : '#fff1f2'}; border:1px solid ${picked === q.ok ? '#86efac' : '#fecdd3'}; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <div style="font-size:0.88rem; font-weight:700; color:${picked === q.ok ? '#065f46' : '#9f1239'};">
+                      ${picked === q.ok ? '✅ درست انتخاب کردی! ' : '❌ نکته مهم: '}${escHtml(q.why)}
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" id="neg-sp-next">سوال بعدی ←</button>
+                  </div>
+                ` : ''}
+              `;
+              if (picked === null) {
+                box.querySelectorAll('.neg-sp-opt').forEach((b) => b.addEventListener('click', () => {
+                  picked = b.dataset.v;
+                  if (picked === q.ok) score++;
+                  draw();
+                }));
+              } else {
+                box.querySelector('#neg-sp-next').addEventListener('click', () => { idx++; picked = null; draw(); });
+              }
+            };
+            draw();
+          },
+        },
+        {
+          id: 'neg-sentence',
+          icon: '🧩',
+          label: 'کارگاه جمله‌سازی کلیکی ⭐',
+          render(box) {
+            let pIdx = 0;
+            let built = [];
+            let status = null;
+            const getScrambled = (words) => words.map((w, i) => ({ w, i })).sort((a, b) => ((a.i * 5 + 2) % words.length) - ((b.i * 5 + 2) % words.length));
+            let pool = getScrambled(sentencePuzzles[0].words);
+
+            const loadPuzzle = (nextIdx) => {
+              pIdx = nextIdx % sentencePuzzles.length;
+              built = [];
+              status = null;
+              pool = getScrambled(sentencePuzzles[pIdx].words);
+            };
+
+            const draw = () => {
+              const puz = sentencePuzzles[pIdx];
+              const usedSet = new Set(built.map((x) => x.i));
+              box.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                  <h4 style="margin:0;">🧩 کارگاه جمله‌سازی استاندارد (کلمه‌ها را به ترتیب بچین)</h4>
+                  <span class="chip chip-emerald">چالش ${fa(pIdx + 1)} از ${fa(sentencePuzzles.length)}</span>
+                </div>
+                <p class="muted" style="margin:0 0 10px; font-size:0.84rem;">💡 راهنما: ${escHtml(puz.hint)}</p>
+                <div style="min-height:60px; padding:12px 14px; border-radius:14px; background:#f8fafc; border:2px dashed ${status === 'ok' ? '#10b981' : status === 'bad' ? '#ef4444' : '#94a3b8'}; display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:12px;">
+                  ${built.length
+                    ? built.map((item, pos) => `<button type="button" class="btn btn-primary btn-sm neg-rm-word" data-pos="${pos}" style="border-radius:999px;">${escHtml(item.w)} ✕</button>`).join('')
+                    : '<span style="color:#94a3b8; font-size:0.88rem; font-weight:700;">روی کلمه‌های زیر کلیک کن تا جمله اینجا ساخته شود...</span>'}
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:14px;">
+                  ${pool.map((item) => {
+                    const used = usedSet.has(item.i);
+                    return `<button type="button" class="btn btn-sm ${used ? 'btn-outline' : 'btn-outline'} neg-add-word" data-i="${item.i}" ${used ? 'disabled' : ''} style="border-radius:999px; border-width:2px; border-color:${used ? '#e2e8f0' : '#6366f1'}; background:${used ? '#f1f5f9' : '#eef2ff'}; color:#1e1b4b; font-weight:800; opacity:${used ? '0.4' : '1'};">${escHtml(item.w)}</button>`;
+                  }).join('')}
+                </div>
+                <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+                  <button type="button" class="btn btn-emerald btn-sm" id="neg-check-sent" ${built.length !== puz.words.length ? 'disabled' : ''}>✅ بررسی جمله</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="neg-clear-sent">🧹 پاک کردن</button>
+                  <button type="button" class="btn btn-outline btn-sm" id="neg-next-sent">چالش بعدی ←</button>
+                </div>
+                ${status === 'ok' ? `<div style="margin-top:10px; padding:10px 12px; border-radius:12px; background:#ecfdf5; border:1px solid #86efac; color:#065f46; font-weight:800;">⭐⭐⭐ آفرین! جمله کاملاً درست و استاندارد ساخته شد: «${escHtml(puz.words.join(' '))}»</div>` : ''}
+                ${status === 'bad' ? `<div style="margin-top:10px; padding:10px 12px; border-radius:12px; background:#fff1f2; border:1px solid #fecdd3; color:#be123c; font-weight:800;">❌ ترتیب کلمه‌ها را دوباره بررسی کن (روی هر کلمه بالا کلیک کنی حذف می‌شود).</div>` : ''}
+              `;
+              box.querySelectorAll('.neg-add-word').forEach((b) => b.addEventListener('click', () => {
+                const i = Number(b.dataset.i);
+                const found = pool.find((x) => x.i === i);
+                if (found) { built.push(found); status = null; draw(); }
+              }));
+              box.querySelectorAll('.neg-rm-word').forEach((b) => b.addEventListener('click', () => {
+                built.splice(Number(b.dataset.pos), 1);
+                status = null;
+                draw();
+              }));
+              box.querySelector('#neg-clear-sent').addEventListener('click', () => { built = []; status = null; draw(); });
+              box.querySelector('#neg-next-sent').addEventListener('click', () => { loadPuzzle(pIdx + 1); draw(); });
+              box.querySelector('#neg-check-sent').addEventListener('click', () => {
+                const builtStr = built.map((x) => x.w).join(' ');
+                status = builtStr === puz.words.join(' ') ? 'ok' : 'bad';
+                draw();
+              });
+            };
+            draw();
+          },
+        },
+        {
+          id: 'neg-builder',
+          icon: '✍️',
+          label: 'انشانویسی ۳ بخشی',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">سازنده ساختار ۳ بخشی انشا (مقدمه، بدنه، نتیجه‌گیری)</h4>
+              <p class="muted" style="margin:0 0 12px; font-size:0.85rem;">یک متن کوتاه در سه بخش بنویس تا شمارش کلمات و علائم نگارشی زنده بررسی شود.</p>
+              <div style="display:flex; flex-direction:column; gap:10px;">
+                <label class="field"><span>۱. بند آغازین (مقدمه):</span><textarea id="neg-intro" rows="2" class="input" placeholder="مثال: دوستی یکی از زیباترین نعمت‌هایی است که زندگی ما را پرمعنا می‌کند..."></textarea></label>
+                <label class="field"><span>۲. بند میانی (توصیف و داستان):</span><textarea id="neg-body" rows="3" class="input" placeholder="مثال: روزی که در درس ریاضی مشکل داشتم، دوستم با مهربانی کنارم نشست و..."></textarea></label>
+                <label class="field"><span>۳. بند پایانی (نتیجه‌گیری):</span><textarea id="neg-outro" rows="2" class="input" placeholder="مثال: در نتیجه، انتخاب دوست خوب باعث رشد و موفقیت انسان می‌شود."></textarea></label>
+              </div>
+              <div id="neg-feedback" style="margin-top:12px;"></div>
+            `;
+            const update = () => {
+              const t1 = box.querySelector('#neg-intro').value.trim();
+              const t2 = box.querySelector('#neg-body').value.trim();
+              const t3 = box.querySelector('#neg-outro').value.trim();
+              const all = [t1, t2, t3].filter(Boolean).join(' ');
+              const words = all ? all.split(/\s+/).filter(Boolean).length : 0;
+              const hasPeriod = /[.؟!]/.test(all);
+              const hasComma = /[،؛]/.test(all);
+              const partsDone = [t1, t2, t3].filter((x) => x.length >= 10).length;
+              box.querySelector('#neg-feedback').innerHTML = stepsBox('ارزیابی زنده انشای شما', [
+                `<strong>تعداد کل واژه‌ها:</strong> ${fa(words)} کلمه (${words >= 35 ? '✅ عالی' : 'چند جمله توصیفی اضافه کن'})`,
+                `<strong>ساختار سه‌بخشی:</strong> ${fa(partsDone)} از ۳ بخش کامل شده است.`,
+                `<strong>علائم نگارشی:</strong> نقطه/پرسش (${hasPeriod ? '✅' : '⚠️'}) | ویرگول (${hasComma ? '✅' : '💡'})`,
+              ]);
+            };
+            box.querySelectorAll('textarea').forEach((ta) => ta.addEventListener('input', update));
+            update();
+          },
+        },
+        {
+          id: 'neg-fc',
+          icon: '🗂️',
+          label: 'فلش‌کارت نکات فصل',
+          render(box) {
+            renderFlashcardDeck(box, ch, '#d97706', 'فلش‌کارت قواعد نگارش، مثل‌نویسی و املا');
+          },
+        },
+      ]
+    );
+  }
+
+  // 4) Grade 6 Social Studies Lab (Clickable Iran Map Explorer + History/Geo Quiz + Compass/Scale + Flashcards)
+  function renderG6SocialLab(stage, ch) {
+    const mapRegions = {
+      caspian: { title: '🌊 دریای خزر (شمال ایران)', color: '#0284c7', facts: ['بزرگ‌ترین دریاچه جهان که به اقیانوس راه ندارد.', 'استان‌های گیلان، مازندران و گلستان در کنار آن هستند.', 'محل صید ماهیان خاویاری و گردشگری ساحلی.'] },
+      gulf: { title: '⚓ خلیج فارس و دریای عمان (جنوب ایران)', color: '#0369a1', facts: ['از طریق تنگه هرمز و دریای عمان به اقیانوس هند راه دارند.', 'مهم‌ترین مسیر صادرات نفت و تجارت دریایی ایران.', 'جزیره‌های زیبای قشم، کیش و هرمز در خلیج فارس قرار دارند.'] },
+      west: { title: '⬅️ همسایگان غربی (ترکیه و عراق)', color: '#4f46e5', facts: ['ترکیه در شمال‌غرب و عراق در غرب ایران قرار دارند.', 'عراق دارای شهرهای زیارتی نجف و کربلا است.', 'با هر دو کشور روابط تجاری و فرهنگی گسترده داریم.'] },
+      east: { title: '➡️ همسایگان شرقی (افغانستان و پاکستان)', color: '#d97706', facts: ['افغانستان در شرق و پاکستان در جنوب‌شرق ایران هستند.', 'مردم افغانستان به زبان فارسی (دری) سخن می‌گویند.', 'دارای اشتراکات تاریخی، دینی و فرهنگی عمیق با ایران.'] },
+      isfahan: { title: '🕌 اصفهان، نصف جهان (دوره صفویه)', color: '#7c3aed', facts: ['پایتخت پرشکوه ایران در دوره شاه عباس صفوی.', 'میدان نقش‌جهان، سی‌وسه‌پل و مسجد امام از آثار جهانی آنند.', 'مرکز هنرهای کاشی‌کاری، میناکاری و فرش‌بافی.'] },
+      khorramshahr: { title: '🕊️ خرمشهر (۳ خرداد ۱۳۶۱)', color: '#be123c', facts: ['بندر قهرمان در استان خوزستان و نماد مقاومت ملت ایران.', 'پس از ۵۷۸ روز اشغال، در عملیات بیت‌المقدس آزاد شد.', 'سوم خرداد هر سال به عنوان روز مقاومت و پیروزی گرامی داشته می‌شود.'] },
+    };
+
+    const socialQuiz = [
+      { q: 'کدام دریا در شمال ایران قرار دارد و به اقیانوس راه ندارد؟', opts: ['دریای خزر', 'خلیج فارس', 'دریای عمان'], ok: 0, why: 'دریای خزر در شمال ایران بزرگ‌ترین دریاچه بسته جهان است.' },
+      { q: 'آزادسازی خرمشهر در کدام تاریخ باشکوه رخ داد؟', opts: ['۲۲ بهمن ۱۳۵۷', '۳ خرداد ۱۳۶۱', '۳۱ شهریور ۱۳۵۹'], ok: 1, why: 'خرمشهر در سوم خرداد ۱۳۶۱ طی عملیات بیت‌المقدس آزاد شد.' },
+      { q: 'کدام دانشمند ایرانی به عنوان پدر علم جبر شناخته می‌شود؟', opts: ['خوارزمی', 'سعدی', 'فردوسی'], ok: 0, why: 'محمد بن موسی خوارزمی بنیان‌گذار علم جبر و الگوریتم بود.' },
+      { q: 'کدام منبع انرژی «پاک و تجدیدپذیر» است؟', opts: ['نفت خام', 'زغال‌سنگ', 'انرژی خورشیدی و بادی'], ok: 2, why: 'خورشید و باد تمام نمی‌شوند و هوا را آلوده نمی‌کنند.' },
+      { q: 'میدان نقش‌جهان و سی‌وسه‌پل یادگار کدام دوره تاریخی هستند؟', opts: ['دوره صفویه', 'دوره قاجار', 'دوره هخامنشی'], ok: 0, why: 'در دوره صفویه اصفهان پایتخت ایران بود و بسیار شکوفا شد.' },
+    ];
+
+    renderTabs(
+      stage,
+      `کاوشگر تصویری مطالعات اجتماعی ششم — ${ch?.title || 'مطالعات ششم'}`,
+      'روی نقاط مختلف نقشه ایران کلیک کن تا رازهای جغرافیا و تاریخ را کشف کنی و در آزمون سریع ستاره بگیر!',
+      [
+        {
+          id: 'soc-explorer',
+          icon: '🗺️',
+          label: 'نقشه کلیکی ایران و تاریخ 🇮🇷',
+          render(box) {
+            let activeKey = 'caspian';
+            const draw = () => {
+              const info = mapRegions[activeKey];
+              box.innerHTML = `
+                <h4 style="margin:0 0 6px;">🗺️ نقشه تعاملی ایران: روی هر بخش رنگی کلیک کن!</h4>
+                <p class="muted" style="margin:0 0 10px; font-size:0.84rem;">دریاها، همسایگان، اصفهان صفویه و خرمشهر قهرمان را روی نقشه لمس کن:</p>
+                <div style="background:linear-gradient(135deg,#e0f2fe 0%,#ecfdf5 100%); border:2px solid #bae6fd; border-radius:16px; padding:10px;">
+                  <svg viewBox="0 0 560 250" style="width:100%; max-width:560px; height:auto; display:block; margin:0 auto; font-family:'Vazirmatn',sans-serif;">
+                    <!-- Caspian -->
+                    <g class="soc-pin" data-k="caspian" style="cursor:pointer;">
+                      <ellipse cx="280" cy="40" rx="84" ry="22" fill="${activeKey === 'caspian' ? '#0284c7' : '#38bdf8'}" stroke="#0369a1" stroke-width="${activeKey === 'caspian' ? '4' : '2'}"/>
+                      <text x="280" y="45" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="900">🌊 دریای خزر</text>
+                    </g>
+                    <!-- Iran Body -->
+                    <polygon points="186,74 374,74 422,148 358,192 214,186 160,126" fill="#dcfce7" stroke="#15803d" stroke-width="3"/>
+                    <!-- Isfahan pin -->
+                    <g class="soc-pin" data-k="isfahan" style="cursor:pointer;">
+                      <rect x="242" y="102" width="102" height="32" rx="16" fill="${activeKey === 'isfahan' ? '#7c3aed' : '#ffffff'}" stroke="#7c3aed" stroke-width="2.5"/>
+                      <text x="293" y="123" text-anchor="middle" fill="${activeKey === 'isfahan' ? '#ffffff' : '#5b21b6'}" font-size="12" font-weight="800">🕌 اصفهان</text>
+                    </g>
+                    <!-- Khorramshahr pin -->
+                    <g class="soc-pin" data-k="khorramshahr" style="cursor:pointer;">
+                      <rect x="176" y="144" width="114" height="32" rx="16" fill="${activeKey === 'khorramshahr' ? '#be123c' : '#ffffff'}" stroke="#be123c" stroke-width="2.5"/>
+                      <text x="233" y="165" text-anchor="middle" fill="${activeKey === 'khorramshahr' ? '#ffffff' : '#9f1239'}" font-size="12" font-weight="800">🕊️ خرمشهر</text>
+                    </g>
+                    <!-- Persian Gulf -->
+                    <g class="soc-pin" data-k="gulf" style="cursor:pointer;">
+                      <rect x="166" y="204" width="236" height="34" rx="17" fill="${activeKey === 'gulf' ? '#0369a1' : '#0ea5e9'}" stroke="#0c4a6e" stroke-width="${activeKey === 'gulf' ? '4' : '2'}"/>
+                      <text x="284" y="226" text-anchor="middle" fill="#ffffff" font-size="13" font-weight="900">⚓ خلیج فارس و دریای عمان</text>
+                    </g>
+                    <!-- West neighbors -->
+                    <g class="soc-pin" data-k="west" style="cursor:pointer;">
+                      <rect x="18" y="88" width="124" height="68" rx="14" fill="${activeKey === 'west' ? '#4f46e5' : '#ffffff'}" stroke="#6366f1" stroke-width="2.5"/>
+                      <text x="80" y="116" text-anchor="middle" fill="${activeKey === 'west' ? '#ffffff' : '#3730a3'}" font-size="12" font-weight="800">⬅️ همسایگان غرب</text>
+                      <text x="80" y="138" text-anchor="middle" fill="${activeKey === 'west' ? '#e0e7ff' : '#475569'}" font-size="11" font-weight="700">ترکیه و عراق</text>
+                    </g>
+                    <!-- East neighbors -->
+                    <g class="soc-pin" data-k="east" style="cursor:pointer;">
+                      <rect x="424" y="88" width="124" height="68" rx="14" fill="${activeKey === 'east' ? '#d97706' : '#ffffff'}" stroke="#f59e0b" stroke-width="2.5"/>
+                      <text x="486" y="116" text-anchor="middle" fill="${activeKey === 'east' ? '#ffffff' : '#92400e'}" font-size="12" font-weight="800">همسایگان شرق ➡️</text>
+                      <text x="486" y="138" text-anchor="middle" fill="${activeKey === 'east' ? '#fef3c7' : '#475569'}" font-size="11" font-weight="700">افغانستان و پاکستان</text>
+                    </g>
+                  </svg>
+                </div>
+                <div style="margin-top:12px; padding:14px 16px; border-radius:14px; background:#ffffff; border:2px solid ${info.color}; border-right-width:6px;">
+                  <div style="font-size:1rem; font-weight:900; color:${info.color}; margin-bottom:6px;">${escHtml(info.title)}</div>
+                  <ul style="margin:0; padding-right:18px; display:flex; flex-direction:column; gap:4px; color:#1e293b; font-size:0.9rem; font-weight:700; line-height:1.8;">
+                    ${info.facts.map((f) => `<li>${escHtml(f)}</li>`).join('')}
+                  </ul>
+                </div>
+              `;
+              box.querySelectorAll('.soc-pin').forEach((g) => g.addEventListener('click', () => {
+                activeKey = g.dataset.k;
+                draw();
+              }));
+            };
+            draw();
+          },
+        },
+        {
+          id: 'soc-quiz',
+          icon: '🏆',
+          label: 'مسابقه جغرافیا و تاریخ ⭐',
+          render(box) {
+            let idx = 0, score = 0, picked = null;
+            const draw = () => {
+              if (idx >= socialQuiz.length) {
+                box.innerHTML = `
+                  <div style="text-align:center; padding:20px 12px; background:linear-gradient(135deg,#e0f2fe 0%,#ecfdf5 100%); border-radius:16px; border:2px solid #7dd3fc;">
+                    <div style="font-size:2.3rem; margin-bottom:6px;">${renderStars(score, socialQuiz.length)}</div>
+                    <h4 style="margin:0 0 6px; color:#0c4a6e;">آفرین ایران‌شناس قهرمان! 🇮🇷</h4>
+                    <p style="margin:0 0 14px; font-weight:700; color:#334155;">امتیاز تو: <strong style="color:#059669;">${fa(score)} از ${fa(socialQuiz.length)}</strong></p>
+                    <button type="button" class="btn btn-primary btn-sm" id="soc-q-again">🔄 مسابقه دوباره</button>
+                  </div>
+                `;
+                box.querySelector('#soc-q-again').addEventListener('click', () => { idx = 0; score = 0; picked = null; draw(); });
+                return;
+              }
+              const q = socialQuiz[idx];
+              box.innerHTML = `
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+                  <h4 style="margin:0;">🏆 مسابقه سریع ایران‌شناسی و تاریخ ششم</h4>
+                  <span class="chip chip-indigo">سوال ${fa(idx + 1)} از ${fa(socialQuiz.length)} • امتیاز: ${fa(score)} ⭐</span>
+                </div>
+                <div style="padding:16px; border-radius:14px; background:#eff6ff; border:2px solid #bfdbfe; font-size:1.02rem; font-weight:800; color:#1e3a8a; margin-bottom:12px;">
+                  🌍 ${escHtml(q.q)}
+                </div>
+                <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:10px;">
+                  ${q.opts.map((opt, i) => {
+                    let cls = 'btn-outline';
+                    if (picked !== null) {
+                      if (i === q.ok) cls = 'btn-emerald';
+                      else if (i === picked) cls = 'btn-danger';
+                    }
+                    return `<button type="button" class="btn ${cls} soc-q-opt" data-i="${i}" style="padding:12px; font-weight:800;">${escHtml(opt)}</button>`;
+                  }).join('')}
+                </div>
+                ${picked !== null ? `
+                  <div style="margin-top:12px; padding:12px 14px; border-radius:12px; background:${picked === q.ok ? '#ecfdf5' : '#fff1f2'}; border:1px solid ${picked === q.ok ? '#86efac' : '#fecdd3'}; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+                    <div style="font-size:0.88rem; font-weight:700; color:${picked === q.ok ? '#065f46' : '#9f1239'};">
+                      ${picked === q.ok ? '✅ آفرین! ' : '❌ یادت باشد: '}${escHtml(q.why)}
+                    </div>
+                    <button type="button" class="btn btn-primary btn-sm" id="soc-q-next">سوال بعدی ←</button>
+                  </div>
+                ` : ''}
+              `;
+              if (picked === null) {
+                box.querySelectorAll('.soc-q-opt').forEach((b) => b.addEventListener('click', () => {
+                  picked = Number(b.dataset.i);
+                  if (picked === q.ok) score++;
+                  draw();
+                }));
+              } else {
+                box.querySelector('#soc-q-next').addEventListener('click', () => { idx++; picked = null; draw(); });
+              }
+            };
+            draw();
+          },
+        },
+        {
+          id: 'soc-map',
+          icon: '🧭',
+          label: 'قطب‌نما و مقیاس نقشه',
+          render(box) {
+            box.innerHTML = `
+              <h4 style="margin:0 0 6px;">محاسبه‌گر فاصله واقعی روی نقشه + جهت‌های جغرافیایی</h4>
+              <p class="muted" style="margin:0 0 12px; font-size:0.85rem;">فاصله روی نقشه (سانتی‌متر) و مقیاس را تغییر بده تا فاصله واقعی شهرها حساب شود.</p>
+              <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:12px;">
+                <label class="field"><span>فاصله روی نقشه (سانتی‌متر): <strong id="soc-cmv">۵</strong></span><input id="soc-cm" type="range" min="1" max="20" value="5" /></label>
+                <label class="field"><span>هر ۱ سانتی‌متر معادل چند کیلومتر؟ <strong id="soc-kmv">۵۰</strong></span><input id="soc-km" type="range" min="10" max="200" step="10" value="50" /></label>
+              </div>
+              <div id="soc-svg" style="margin-top:14px; background:#f8fafc; border:1px solid #e2e8f0; border-radius:14px; padding:12px; text-align:center;"></div>
+              <div id="soc-steps"></div>
+            `;
+            const update = () => {
+              const cm = Number(box.querySelector('#soc-cm').value);
+              const kmPerCm = Number(box.querySelector('#soc-km').value);
+              const realKm = cm * kmPerCm;
+              const scaleDenom = kmPerCm * 100000;
+              box.querySelector('#soc-cmv').textContent = fa(cm);
+              box.querySelector('#soc-kmv').textContent = fa(kmPerCm);
+              box.querySelector('#soc-svg').innerHTML = `
+                <svg viewBox="0 0 220 170" style="width:100%; max-width:220px; height:auto; display:block; margin:0 auto;">
+                  <circle cx="110" cy="85" r="58" fill="#ffffff" stroke="#4f46e5" stroke-width="2.5"/>
+                  <polygon points="110,32 118,85 110,77 102,85" fill="#ef4444"/>
+                  <polygon points="110,138 118,85 110,93 102,85" fill="#94a3b8"/>
+                  <line x1="56" y1="85" x2="164" y2="85" stroke="#cbd5e1" stroke-width="1.5"/>
+                  <text x="110" y="22" text-anchor="middle" font-size="12" font-weight="800" fill="#dc2626">شمال</text>
+                  <text x="110" y="160" text-anchor="middle" font-size="12" font-weight="800" fill="#334155">جنوب</text>
+                  <text x="184" y="89" text-anchor="middle" font-size="12" font-weight="800" fill="#334155">شرق</text>
+                  <text x="36" y="89" text-anchor="middle" font-size="12" font-weight="800" fill="#334155">غرب</text>
+                  <circle cx="110" cy="85" r="4" fill="#0f172a"/>
+                </svg>
+                <div style="font-weight:800; color:#1e1b4b; margin-top:6px;">فاصله واقعی دو شهر = <span style="color:var(--emerald);">${fa(realKm)} کیلومتر</span></div>
+              `;
+              box.querySelector('#soc-steps').innerHTML = stepsBox('گام‌های خواندن مقیاس نقشه', [
+                `<strong>مقیاس عددی نقشه:</strong> ۱ به ${fa(scaleDenom.toLocaleString('en-US'))}`,
+                `<strong>محاسبه فاصله واقعی:</strong> ${fa(cm)} × ${fa(kmPerCm)} = <strong>${fa(realKm)} کیلومتر</strong> ✓`,
+              ]);
+            };
+            box.querySelectorAll('input').forEach((el) => el.addEventListener('input', update));
+            update();
+          },
+        },
+        {
+          id: 'soc-fc',
+          icon: '🗂️',
+          label: 'فلش‌کارت مفاهیم فصل',
+          render(box) {
+            renderFlashcardDeck(box, ch, '#0284c7', 'فلش‌کارت مرور سریع مطالعات اجتماعی ششم');
+          },
+        },
+      ]
+    );
+  }
+
   window.MadarLabs = {
     render(stage, ch) {
       if (!ch) return renderGeometryLab(stage);
+      if (ch.labType === 'g6-science-lab') return renderG6ScienceLab(stage, ch);
+      if (ch.labType === 'g6-farsi-lab') return renderG6FarsiLab(stage, ch);
+      if (ch.labType === 'g6-negaresh-lab') return renderG6NegareshLab(stage, ch);
+      if (ch.labType === 'g6-social-lab') return renderG6SocialLab(stage, ch);
       if (ch.labType === 'prime-lab' || ch.key === 'g7-ch5') return renderPrimeLab(stage);
       if (ch.labType === 'algebra-lab' || ch.key === 'g8-ch4') return renderAlgebraLab(stage);
       if (ch.labType === 'power-lab' || ch.key === 'g9-ch4') return renderPowerLab(stage);

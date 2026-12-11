@@ -8,12 +8,16 @@
     roleView: document.getElementById('role-view'),
     roomView: document.getElementById('room-view'),
     headerRoomMeta: document.getElementById('header-room-meta'),
+    roomTitlePill: document.getElementById('room-title-pill'),
     selfRolePill: document.getElementById('self-role-pill'),
     leaveBtn: document.getElementById('leave-btn'),
 
     joinError: document.getElementById('join-error'),
     teacherJoinForm: document.getElementById('teacher-join-form'),
     teacherNameInput: document.getElementById('teacher-name-input'),
+    teacherCodeInput: document.getElementById('teacher-code-input'),
+    teacherRoomField: document.getElementById('teacher-room-field'),
+    teacherRoomSelect: document.getElementById('teacher-room-select'),
     teacherPasscodeInput: document.getElementById('teacher-passcode-input'),
     togglePasscodeBtn: document.getElementById('toggle-passcode-btn'),
     teacherJoinBtn: document.getElementById('teacher-join-btn'),
@@ -57,6 +61,9 @@
   const state = {
     session: null,
     room: null,
+    isJoining: false,
+    pendingSsoToken: '',
+    pendingStudentSso: '',
     micEnabled: false,
     micBusy: false,
     pollTimer: null,
@@ -201,8 +208,8 @@
 
   async function apiJson(url, options = {}) {
     const headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
-    if (state.session?.teacherToken) {
-      headers.Authorization = `Bearer ${state.session.teacherToken}`;
+    if (state.session?.sessionToken) {
+      headers.Authorization = `Bearer ${state.session.sessionToken}`;
     }
     let res;
     try {
@@ -219,9 +226,12 @@
     }
     const data = await res.json().catch(() => ({}));
     if (!res.ok || data.ok === false) {
-      throw new Error(
+      const err = new Error(
         toPersianError(data.error, `خطای ارتباط با سرور (کد ${toFaDigits(res.status)})`)
       );
+      err.status = res.status;
+      err.data = data;
+      throw err;
     }
     return data;
   }
@@ -272,6 +282,10 @@
     }
   }
 
+  const MIC_ON_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/></svg>';
+  const MIC_OFF_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="2" y1="2" x2="22" y2="22"/><path d="M18.89 13.23A7.12 7.12 0 0 0 19 12v-2"/><path d="M5 10v2a7 7 0 0 0 12 5"/><path d="M15 9.34V5a3 3 0 0 0-5.68-1.33"/><path d="M9 9v3a3 3 0 0 0 5.12 2.12"/><line x1="12" y1="19" x2="12" y2="22"/></svg>';
+  const MIC_LOCKED_SVG = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="11" width="18" height="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>';
+
   function updateMicButtons() {
     if (!state.session) return;
 
@@ -279,12 +293,14 @@
       els.teacherMicBtn.disabled = state.micBusy;
       els.teacherMicBtn.classList.toggle('btn-mic-on', state.micEnabled);
       els.teacherMicBtn.classList.toggle('btn-mic-off', !state.micEnabled);
-      els.teacherMicLabel.textContent = state.micEnabled
-        ? '🎙️ میکروفون روشن'
-        : '🎙️ میکروفون خاموش';
+      els.teacherMicBtn.dataset.micState = state.micEnabled ? 'on' : 'off';
+      els.teacherMicBtn.setAttribute('aria-pressed', state.micEnabled ? 'true' : 'false');
+      els.teacherMicLabel.innerHTML = state.micEnabled
+        ? `<span class="mic-live-dot" aria-hidden="true"></span>${MIC_ON_SVG}<span>میکروفون روشن (صدا وصل)</span>`
+        : `${MIC_OFF_SVG}<span>میکروفون خاموش (صدا قطع)</span>`;
       els.teacherMicBtn.title = state.micEnabled
-        ? 'میکروفون روشن است (برای قطع کلیک کنید)'
-        : 'میکروفون خاموش است (برای شروع صحبت کلیک کنید)';
+        ? 'صدا وصل است (برای قطع میکروفون کلیک کنید)'
+        : 'صدا قطع است (برای وصل میکروفون کلیک کنید)';
       if (window.VoiceClassWB && typeof window.VoiceClassWB.syncMicState === 'function') {
         window.VoiceClassWB.syncMicState(state.micEnabled);
       }
@@ -295,11 +311,11 @@
     const handRaised = Boolean(state.session.handRaised);
 
     els.raiseHandBtn.textContent = handRaised
-      ? '✋ لغو درخواست'
-      : '✋ بلند کردن دست';
+      ? '✋ پایین آوردن دست و قطع صدا'
+      : '✋ بلند کردن دست و صحبت';
     els.raiseHandBtn.title = handRaised
-      ? 'پایین آوردن دست و لغو درخواست صحبت'
-      : 'بلند کردن دست برای درخواست صحبت';
+      ? 'پایین آوردن دست و قطع میکروفون'
+      : 'بلند کردن دست و وصل همزمان میکروفون';
     els.raiseHandBtn.classList.toggle('btn-gold', !handRaised);
     els.raiseHandBtn.classList.toggle('btn-ghost', handRaised);
 
@@ -308,23 +324,29 @@
     els.studentPermPill.classList.toggle('perm-locked', !canPublish);
 
     els.studentPermBanner.textContent = canPublish
-      ? 'معلم اجازه صحبت داد — اکنون می‌توانید میکروفون را روشن کنید.'
-      : 'در حال حاضر در حالت شنونده هستید. برای صحبت دست خود را بلند کنید.';
+      ? 'اجازه صحبت فعال است — می‌توانید از دکمه میکروفون استفاده کنید.'
+      : 'در حال حاضر در حالت سکوت هستید. با بلند کردن دست، میکروفون شما همزمان وصل می‌شود.';
 
     els.studentMicBtn.disabled = !canPublish || state.micBusy;
     els.studentMicBtn.classList.remove('btn-mic-on', 'btn-mic-off', 'btn-mic-locked');
     if (!canPublish) {
       els.studentMicBtn.classList.add('btn-mic-locked');
-      els.studentMicLabel.textContent = '🔇 میکروفون قفل';
+      els.studentMicBtn.dataset.micState = 'locked';
+      els.studentMicBtn.setAttribute('aria-pressed', 'false');
+      els.studentMicLabel.innerHTML = `${MIC_LOCKED_SVG}<span>میکروفون قفل (صدا قطع)</span>`;
       els.studentMicBtn.title = 'میکروفون قفل است (نیاز به اجازه معلم)';
     } else if (state.micEnabled) {
       els.studentMicBtn.classList.add('btn-mic-on');
-      els.studentMicLabel.textContent = '🎙️ میکروفون روشن';
-      els.studentMicBtn.title = 'میکروفون شما روشن است (برای قطع کلیک کنید)';
+      els.studentMicBtn.dataset.micState = 'on';
+      els.studentMicBtn.setAttribute('aria-pressed', 'true');
+      els.studentMicLabel.innerHTML = `<span class="mic-live-dot" aria-hidden="true"></span>${MIC_ON_SVG}<span>میکروفون روشن (صدا وصل)</span>`;
+      els.studentMicBtn.title = 'صدا وصل است (برای قطع میکروفون کلیک کنید)';
     } else {
       els.studentMicBtn.classList.add('btn-mic-off');
-      els.studentMicLabel.textContent = '🎙️ میکروفون آماده';
-      els.studentMicBtn.title = 'میکروفون آماده است (برای صحبت کلیک کنید)';
+      els.studentMicBtn.dataset.micState = 'off';
+      els.studentMicBtn.setAttribute('aria-pressed', 'false');
+      els.studentMicLabel.innerHTML = `${MIC_OFF_SVG}<span>میکروفون خاموش (صدا قطع)</span>`;
+      els.studentMicBtn.title = 'صدا قطع است — برای شروع صحبت کلیک کنید';
     }
   }
 
@@ -510,8 +532,7 @@
   async function refreshServerState() {
     if (!state.session) return;
     try {
-      const qs = encodeURIComponent(state.session.identity);
-      const snapshot = await apiJson(`/api/state?identity=${qs}`);
+      const snapshot = await apiJson('/api/state');
       state.serverState = snapshot;
 
       const me = (snapshot.participants || []).find((p) => p.identity === state.session.identity);
@@ -526,8 +547,11 @@
         updateMicButtons();
       }
       renderRoster();
-    } catch {
-      // Keep last known roster on transient network error
+    } catch (err) {
+      if (err && (err.status === 401 || err.status === 403)) {
+        await leaveRoom({ notifyServer: false });
+        showJoinError(err.message || 'نشست شما در کلاس پایان یافته یا منقضی شده است.');
+      }
     }
   }
 
@@ -609,15 +633,23 @@
         body: { identity: state.session.identity, raised: nextRaised },
       });
       state.session.handRaised = Boolean(result.handRaised);
+      if (typeof result.canPublish === 'boolean') {
+        state.session.canPublish = result.canPublish;
+      }
       state.serverState = result.state;
+      if (state.session.handRaised && state.session.canPublish) {
+        await setMicEnabled(true, { silent: true });
+      } else if (!state.session.handRaised && state.micEnabled) {
+        await setMicEnabled(false, { silent: true });
+      }
       updateMicButtons();
       renderRoster();
       broadcastStateSync();
       showRoomNotice(
         state.session.handRaised
-          ? 'دست شما بالا رفت و به معلم اطلاع داده شد.'
-          : 'درخواست صحبت لغو شد.',
-        3000
+          ? 'دست شما بالا رفت و میکروفون همزمان وصل شد.'
+          : 'دست شما پایین آمد و میکروفون قطع شد.',
+        3500
       );
     } catch (err) {
       showRoomNotice(toPersianError(err, 'ثبت درخواست صحبت انجام نشد. لطفاً دوباره تلاش کنید.'), 4500);
@@ -663,17 +695,21 @@
     }
     cleanupRemoteAudio();
 
-    if (notifyServer && prevSession?.identity) {
+    if (notifyServer && prevSession?.sessionToken) {
       fetch('/api/leave', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ identity: prevSession.identity }),
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${prevSession.sessionToken}`,
+        },
+        body: JSON.stringify({ token: prevSession.sessionToken }),
         keepalive: true,
       }).catch(() => {});
     }
 
     els.roomView.classList.add('hidden');
     els.headerRoomMeta.classList.add('hidden');
+    els.roomTitlePill?.classList.add('hidden');
     els.teacherControls.classList.add('hidden');
     els.studentControls.classList.add('hidden');
     els.roleView.classList.remove('hidden');
@@ -689,9 +725,11 @@
       role: joinData.role,
       identity: joinData.identity,
       name: joinData.name,
+      roomId: joinData.roomId,
+      roomTitle: joinData.roomTitle || joinData.roomName,
       wsUrl: joinData.wsUrl,
       token: joinData.token,
-      teacherToken: joinData.teacherToken || null,
+      sessionToken: joinData.sessionToken,
       canPublish: Boolean(joinData.canPublish),
       handRaised: false,
     };
@@ -699,6 +737,10 @@
     els.roleView.classList.add('hidden');
     els.roomView.classList.remove('hidden');
     els.headerRoomMeta.classList.remove('hidden');
+    if (els.roomTitlePill) {
+      els.roomTitlePill.textContent = state.session.roomTitle || '';
+      els.roomTitlePill.classList.toggle('hidden', !state.session.roomTitle);
+    }
     els.selfRolePill.textContent = joinData.role === 'teacher'
       ? `معلم: ${joinData.name}`
       : `دانش‌آموز: ${joinData.name}`;
@@ -837,10 +879,9 @@
     updateAudioPlaybackBanner();
 
     if (joinData.role === 'teacher') {
-      await setMicEnabled(true, { silent: true });
-      if (!state.micEnabled) {
-        showRoomNotice('اتصال به اتاق برقرار شد. برای شروع صحبت دکمه میکروفون را بزنید.', 5000);
-      }
+      state.micEnabled = false;
+      updateMicButtons();
+      showRoomNotice('اتصال به اتاق برقرار شد (ابتدای کلاس در حالت سکوت). برای صحبت دکمه میکروفون را بزنید.', 4500);
     }
 
     state.pollTimer = setInterval(refreshServerState, 2000);
@@ -868,42 +909,66 @@
   }
 
   async function handleJoinSubmit(role) {
+    if (state.isJoining) return;
+    state.isJoining = true;
     showJoinError('');
     const isTeacher = role === 'teacher';
     const btn = isTeacher ? els.teacherJoinBtn : els.studentJoinBtn;
-    const origText = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = 'در حال ورود...';
+    const origText = btn ? btn.textContent : '';
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = 'در حال ورود...';
+    }
 
     try {
       const payload = isTeacher
         ? {
             role: 'teacher',
-            name: els.teacherNameInput.value.trim() || 'معلم',
+            name: state.pendingSsoToken ? '' : (els.teacherNameInput.value.trim() || ''),
+            ssoToken: state.pendingSsoToken || '',
+            code: els.teacherCodeInput ? els.teacherCodeInput.value.trim() : '',
             passcode: els.teacherPasscodeInput.value,
+            roomId: els.teacherRoomSelect && !els.teacherRoomField?.classList.contains('hidden')
+              ? els.teacherRoomSelect.value
+              : '',
           }
         : {
             role: 'student',
-            name: els.studentNameInput.value.trim(),
+            studentSso: state.pendingStudentSso || '',
           };
 
-      if (!isTeacher && !payload.name) {
-        els.studentNameInput.focus();
-        throw new Error('لطفاً نام و نام خانوادگی خود را وارد کنید.');
+      if (!isTeacher && !payload.studentSso) {
+        throw new Error('ورود دانش‌آموزان فقط از طریق پروفایل رسمی در سامانه مدار ریاضی امکان‌پذیر است.');
       }
-      if (isTeacher && !payload.passcode) {
-        els.teacherPasscodeInput.focus();
-        throw new Error('لطفاً رمز عبور اختصاصی معلم را وارد کنید.');
+      if (isTeacher && !payload.ssoToken && (!payload.code || !payload.passcode)) {
+        if (!payload.code && els.teacherCodeInput) els.teacherCodeInput.focus();
+        else if (els.teacherPasscodeInput) els.teacherPasscodeInput.focus();
+        throw new Error('لطفاً کد ملی ۱۰ رقمی و رمز عبور معلم را وارد کنید.');
       }
 
       const joinData = await apiJson('/api/join', { method: 'POST', body: payload });
+      if (els.teacherRoomField) els.teacherRoomField.classList.add('hidden');
       await connectRoom(joinData);
     } catch (err) {
-      await leaveRoom({ notifyServer: true });
+      if (err && err.data && err.data.needRoomSelection && Array.isArray(err.data.rooms) && els.teacherRoomSelect && els.teacherRoomField) {
+        els.teacherRoomSelect.replaceChildren(
+          ...err.data.rooms.map((rm) => {
+            const opt = document.createElement('option');
+            opt.value = rm.roomId;
+            opt.textContent = rm.roomTitle;
+            return opt;
+          })
+        );
+        els.teacherRoomField.classList.remove('hidden');
+      }
+      await leaveRoom({ notifyServer: false });
       showJoinError(toPersianError(err, 'ورود به اتاق انجام نشد. لطفاً دوباره تلاش کنید.'));
     } finally {
-      btn.disabled = false;
-      btn.textContent = origText;
+      state.isJoining = false;
+      if (btn) {
+        btn.disabled = false;
+        btn.textContent = origText;
+      }
     }
   }
 
@@ -917,11 +982,6 @@
   els.teacherJoinForm.addEventListener('submit', (e) => {
     e.preventDefault();
     handleJoinSubmit('teacher');
-  });
-
-  els.studentJoinForm.addEventListener('submit', (e) => {
-    e.preventDefault();
-    handleJoinSubmit('student');
   });
 
   els.leaveBtn.addEventListener('click', () => {
@@ -943,26 +1003,54 @@
     setMicEnabled(!state.micEnabled);
   });
 
-  window.addEventListener('pagehide', () => {
-    if (state.session?.identity && navigator.sendBeacon) {
-      const blob = new Blob([JSON.stringify({ identity: state.session.identity })], {
-        type: 'application/json',
+  async function resumeRoomSession() {
+    if (state.session || state.isJoining) return;
+    state.isJoining = true;
+    try {
+      const res = await fetch('/api/resume', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}',
       });
-      navigator.sendBeacon('/api/leave', blob);
-    }
-  });
-
-  // Auto-fill student name (and optional 1-click auto-join) when arriving from student profile
-  try {
-    const qp = new URLSearchParams(window.location.search);
-    const preName = (qp.get('studentName') || '').trim().slice(0, 48);
-    if (preName && els.studentNameInput) {
-      els.studentNameInput.value = preName;
-      if (qp.get('autoJoin') === '1') {
-        setTimeout(() => {
-          if (!state.session) handleJoinSubmit('student');
-        }, 250);
+      const data = await res.json().catch(() => null);
+      if (res.ok && data && data.ok && data.token) {
+        await connectRoom(data);
+      } else if (data && data.ended) {
+        showRoomNotice('جلسه کلاس قبلی به پایان رسیده است.', 4500);
       }
+    } catch {
+      await leaveRoom({ notifyServer: false }).catch(() => {});
+    } finally {
+      state.isJoining = false;
+    }
+  }
+
+  // Auto-join via single-use SSO token from hash fragment (preferred) or query string, or resume active session on refresh
+  try {
+    const hashRaw = window.location.hash ? window.location.hash.replace(/^#/, '') : '';
+    const hp = new URLSearchParams(hashRaw);
+    const qp = new URLSearchParams(window.location.search);
+    const ssoToken = (hp.get('sso') || qp.get('sso') || '').trim();
+    const studentSso = (hp.get('studentSso') || qp.get('studentSso') || '').trim();
+    if (ssoToken) {
+      state.pendingSsoToken = ssoToken;
+      try { window.history.replaceState({}, '', window.location.pathname); } catch {}
+      setTimeout(() => {
+        if (!state.session && !state.isJoining) {
+          handleJoinSubmit('teacher').finally(() => { state.pendingSsoToken = ''; });
+        }
+      }, 100);
+    } else if (studentSso) {
+      state.pendingStudentSso = studentSso;
+      try { window.history.replaceState({}, '', window.location.pathname); } catch {}
+      setTimeout(() => {
+        if (!state.session && !state.isJoining) {
+          handleJoinSubmit('student').finally(() => { state.pendingStudentSso = ''; });
+        }
+      }, 100);
+    } else {
+      resumeRoomSession();
     }
   } catch {}
 })();

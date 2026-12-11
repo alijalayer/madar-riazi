@@ -373,8 +373,11 @@
   const state = {
     view: 'home',
     profile: null,
+    teacher: null,
+    isTeacherLoggedIn: false,
     chapters: {},
-    activeChapterKey: 'g7-ch5',
+    activeSubject: 'math',
+    activeChapterKey: 'g6-math-ch1',
     activeStepId: 'l1', // l1..l4 | lab | practice
     practiceLocalAnswers: {}, // { `${chapterKey}:${qid}`: selectedIdx }
     practiceCounts: {},
@@ -382,12 +385,21 @@
     practiceFilter: 'all',
     practiceLessonFilter: 'all',
     practiceLevelFilter: 'all',
+    practiceStyleFilter: 'all',
     practicePage: 1,
     openDescSolutions: new Set(),
     ws: null, // active workspace data
     swInterval: null,
     swSeconds: 0,
   };
+
+  function isAuthenticated() {
+    return Boolean(state.profile || state.isTeacherLoggedIn);
+  }
+
+  function getChapterSubject(ch) {
+    return (ch && ch.subject) ? ch.subject : 'math';
+  }
 
   // ==================== DOM & HISTORY HELPERS ====================
   const $ = (id) => document.getElementById(id);
@@ -445,6 +457,9 @@
     ['home-view', 'login-view', 'profile-view', 'lesson-hub-view'].forEach((id) => {
       $(id).classList.toggle('hidden', id !== `${viewName}-view`);
     });
+    if (viewName === 'profile' && state.profile) {
+      pollLiveClassBanner();
+    }
     if (viewName !== 'profile') {
       closeExerciseWorkspace({ push: false });
     }
@@ -500,6 +515,13 @@
       } else {
         btn.textContent = `پروفایل ${state.profile.account.full_name.split(' ')[0]}`;
         if (teacherBtn) teacherBtn.classList.add('hidden');
+      }
+    } else if (state.isTeacherLoggedIn) {
+      btn.textContent = 'ورود دانش‌آموز';
+      if (teacherBtn) {
+        teacherBtn.classList.remove('hidden');
+        const tFirst = (state.teacher && state.teacher.full_name) ? state.teacher.full_name.split(' ')[0] : 'فعال';
+        teacherBtn.textContent = `پنل معلم (${tFirst})`;
       }
     } else {
       btn.textContent = 'ورود دانش‌آموز';
@@ -596,6 +618,14 @@
     pollLiveClassBanner();
   }
 
+  function openStudentLiveClass() {
+    const launchUrl = `/api/student/live-launch?t=${Date.now()}`;
+    const win = window.open(launchUrl, '_blank');
+    if (!win) {
+      window.location.assign(launchUrl);
+    }
+  }
+
   let liveBannerInterval = null;
   async function pollLiveClassBanner() {
     const banner = $('pf-live-banner');
@@ -603,22 +633,16 @@
     const check = async () => {
       if (!state.profile || state.view !== 'profile') return;
       try {
-        const res = await fetch('https://voice-test.cringeworld.ir/api/state', { mode: 'cors', cache: 'no-store' });
+        const res = await fetch('/api/student/live-status', { credentials: 'same-origin', cache: 'no-store' });
         if (!res.ok) { banner.classList.add('hidden'); return; }
         const data = await res.json();
-        const isLive = Boolean(data && data.teacherPresent && data.roomStatus === 'open');
+        const isLive = Boolean(data && data.ok && data.active);
         banner.classList.toggle('hidden', !isLive);
         if (isLive) {
           const name = state.profile.account?.full_name || '';
-          const link = $('pf-live-join-btn');
-          if (link) {
-            link.href = state.profile.is_preview
-              ? 'https://voice-test.cringeworld.ir'
-              : `https://voice-test.cringeworld.ir/?studentName=${encodeURIComponent(name)}&autoJoin=1`;
-          }
           const sub = $('pf-live-sub');
           if (sub && data.counts) {
-            sub.textContent = `هم‌اکنون ${fa(data.counts.total || 1)} نفر در کلاس حضور دارند • ورود مستقیم با نام «${name}»`;
+            sub.textContent = `هم‌اکنون ${fa(data.counts.total || 1)} نفر در کلاس «${data.roomTitle || ''}» حضور دارند • ورود مستقیم با نام «${name}»`;
           }
         }
       } catch {
@@ -955,133 +979,317 @@
   }
 
   // ==================== BRIGHT, UNCLUTTERED LESSON HUB ====================
+  const SUBJECT_DEFS = [
+    { id: 'math', icon: '📐', title: 'ریاضی', grades: [6, 7, 8, 9], icoCls: 'ico-math', active: true },
+    { id: 'science6', icon: '🔬', title: 'علوم تجربی', grades: [6], icoCls: 'ico-science', active: true },
+    { id: 'farsi6', icon: '📖', title: 'فارسی', grades: [6], icoCls: 'ico-farsi', active: true },
+    { id: 'negaresh6', icon: '✍️', title: 'نگارش', grades: [6], icoCls: 'ico-negaresh', active: true },
+    { id: 'social6', icon: '🌍', title: 'مطالعات اجتماعی', grades: [6], icoCls: 'ico-social', active: true },
+    { id: 'physics', icon: '⚡', title: 'فیزیک', grades: [7, 8, 9], subPrefix: 'متوسطه اول', icoCls: 'ico-physics', active: false },
+    { id: 'chemistry', icon: '🧪', title: 'شیمی', grades: [7, 8, 9], subPrefix: 'متوسطه اول', icoCls: 'ico-chemistry', active: false },
+    { id: 'teacher_lessons', icon: '👨‍🏫', title: 'درسنامه معلم', grades: [6, 7, 8, 9], icoCls: 'ico-teacher', active: true },
+  ];
+
+  function getSubjectsForGrade(grade) {
+    const g = Number(grade) || 6;
+    return SUBJECT_DEFS.filter((sd) => sd.grades.includes(g));
+  }
+
+  function renderGradeAndSubjectBars(activeGrade, activeSubject, authed) {
+    const gradeNames = { 6: 'پایه ششم', 7: 'پایه هفتم', 8: 'پایه هشتم', 9: 'پایه نهم' };
+    const allKeys = getSortedChapterKeys();
+    const availableGrades = [6, 7, 8, 9].filter((g) => allKeys.some((k) => Number(state.chapters[k].grade) === g));
+
+    const gradeEl = $('grade-switcher');
+    if (gradeEl) {
+      gradeEl.innerHTML = `
+        <span class="grade-switcher-label">۱. انتخاب پایه:</span>
+        ${availableGrades.map((g) => {
+          const cnt = allKeys.filter((k) => Number(state.chapters[k].grade) === g).length;
+          const isAct = Number(activeGrade) === g;
+          return `<button type="button" role="tab" aria-selected="${isAct ? 'true' : 'false'}" class="grade-pill-main ${isAct ? 'active' : ''}" data-grade="${g}">
+            <span>${gradeNames[g]}</span>
+            <span class="grade-tab-count">${fa(cnt)} فصل</span>
+          </button>`;
+        }).join('')}
+      `;
+      gradeEl.querySelectorAll('.grade-pill-main').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const g = Number(btn.dataset.grade);
+          state.activeGrade = g;
+          if (state.activeSubject === 'teacher_lessons') {
+            renderTeacherLessonsCategory();
+            return;
+          }
+          const allowedSubjs = getSubjectsForGrade(g).filter((s) => s.active && s.id !== 'teacher_lessons').map((s) => s.id);
+          const nextSubj = allowedSubjs.includes(state.activeSubject) ? state.activeSubject : 'math';
+          const gSubjKeys = getSortedChapterKeys(nextSubj).filter((k) => Number(state.chapters[k].grade) === g);
+          const remembered = state.lastChapterByGrade?.[g];
+          let targetKey = (remembered && gSubjKeys.includes(remembered)) ? remembered : gSubjKeys[0];
+          if (!authed && targetKey && Number(state.chapters[targetKey]?.chapterNum) !== 1) {
+            targetKey = gSubjKeys.find((k) => Number(state.chapters[k].chapterNum) === 1) || gSubjKeys[0];
+          }
+          if (targetKey) {
+            state.activeChapterKey = targetKey;
+            state.activeSubject = nextSubj;
+          }
+          state.activeStepId = 'l1';
+          state.practicePage = 1;
+          renderLessonHub();
+          pushNavHistory(false);
+        });
+      });
+    }
+
+    const subjectEl = $('subject-switcher');
+    if (subjectEl) {
+      const gradeSubjs = getSubjectsForGrade(activeGrade);
+      subjectEl.innerHTML = gradeSubjs.map((sd) => {
+        if (!sd.active) {
+          return `
+            <button type="button" role="tab" aria-selected="false" class="subject-card subject-locked" data-subject="${sd.id}" aria-label="${esc(sd.title)} — به‌زودی">
+              <span class="subject-card-content">
+                <span class="subject-ico ${sd.icoCls}" aria-hidden="true">${sd.icon}</span>
+                <span class="subject-text">
+                  <strong class="subject-title">${esc(sd.title)}</strong>
+                  <small class="subject-sub">${esc(gradeNames[activeGrade] || sd.subPrefix)}</small>
+                </span>
+              </span>
+              <span class="subject-lock-badge">🔒 به‌زودی</span>
+            </button>
+          `;
+        }
+        const subjKeys = sd.id === 'teacher_lessons'
+          ? []
+          : getSortedChapterKeys(sd.id).filter((k) => Number(state.chapters[k].grade) === Number(activeGrade));
+        const isAct = activeSubject === sd.id;
+        const subText = sd.id === 'teacher_lessons'
+          ? 'جزوه و ویس دبیر'
+          : `${fa(subjKeys.length)} فصل • ${gradeNames[activeGrade]}`;
+        return `
+          <button type="button" role="tab" aria-selected="${isAct ? 'true' : 'false'}" class="subject-card ${isAct ? 'active' : ''}" data-subject="${sd.id}">
+            ${isAct ? '<span class="subject-active-dot" aria-hidden="true"></span>' : ''}
+            <span class="subject-card-content">
+              <span class="subject-ico ${sd.icoCls}" aria-hidden="true">${sd.icon}</span>
+              <span class="subject-text">
+                <strong class="subject-title">${esc(sd.title)}</strong>
+                <small class="subject-sub">${subText}</small>
+              </span>
+            </span>
+          </button>
+        `;
+      }).join('');
+
+      subjectEl.querySelectorAll('.subject-card').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const subj = btn.dataset.subject;
+          if (subj === 'physics') {
+            showToast(`بخش فیزیک ${gradeNames[activeGrade] || ''} به‌زودی فعال می‌شود 🔒`, 'info', 3500);
+            return;
+          }
+          if (subj === 'chemistry') {
+            showToast(`بخش شیمی ${gradeNames[activeGrade] || ''} به‌زودی فعال می‌شود 🔒`, 'info', 3500);
+            return;
+          }
+          if (subj === 'teacher_lessons') {
+            state.activeSubject = 'teacher_lessons';
+            renderTeacherLessonsCategory();
+            return;
+          }
+          const subjKeys = getSortedChapterKeys(subj).filter((k) => Number(state.chapters[k].grade) === Number(activeGrade));
+          if (!subjKeys.length) {
+            showToast('محتوای این درس در حال بارگذاری است.', 'info', 2500);
+            return;
+          }
+          state.activeSubject = subj;
+          const remembered = state.lastChapterBySubject?.[subj];
+          let targetKey = (remembered && subjKeys.includes(remembered)) ? remembered : subjKeys[0];
+          if (!authed && Number(state.chapters[targetKey]?.chapterNum) !== 1) {
+            targetKey = subjKeys.find((k) => Number(state.chapters[k].chapterNum) === 1) || subjKeys[0];
+          }
+          state.activeChapterKey = targetKey;
+          state.activeStepId = 'l1';
+          state.practicePage = 1;
+          renderLessonHub();
+          pushNavHistory(false);
+        });
+      });
+    }
+  }
+
+  async function renderTeacherLessonsCategory() {
+    const activeGrade = state.activeGrade || state.chapters[state.activeChapterKey]?.grade || 6;
+    renderGradeAndSubjectBars(activeGrade, 'teacher_lessons', isAuthenticated());
+    const chSw = $('chapter-switcher');
+    const stepEl = $('lesson-stepper');
+    const stageEl = $('lesson-stage');
+    if (chSw) chSw.innerHTML = '';
+    if (stepEl) stepEl.innerHTML = '';
+    if ($('ch-grade-pill')) $('ch-grade-pill').textContent = 'دسته‌بندی اختصاصی دبیران';
+    if ($('ch-title')) $('ch-title').textContent = '👨‍🏫 درسنامه معلم';
+    if ($('ch-subtitle')) $('ch-subtitle').textContent = 'جزوه‌ها، نکات طلایی، تصاویر تخته و ویس‌های آموزشی منتشرشده توسط معلم کلاس شما';
+    if (!stageEl) return;
+
+    if (!isAuthenticated()) {
+      stageEl.innerHTML = `
+        <div style="background:#fff;border:1.5px solid #c7d2fe;border-radius:20px;padding:28px 24px;text-align:center;max-width:620px;margin:18px auto;">
+          <div style="font-size:2.2rem;margin-bottom:8px;">🔒</div>
+          <h3 style="margin:0 0 8px;color:#1e1b4b;">درسنامه‌های اختصاصی معلم ویژه اعضای پروفایل است</h3>
+          <p style="margin:0 0 18px;color:#475569;line-height:1.8;">برای مشاهده جزوه‌ها، تصاویر و ویس‌های آموزشی معلم مدرسه خود، با کد مدرسه و کد ملی وارد پروفایل شوید.</p>
+          <div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+            <button type="button" id="tl-guest-login-btn" class="btn-primary" style="padding:10px 22px;border-radius:12px;border:none;background:linear-gradient(135deg,#4f46e5,#047857);color:#fff;font-weight:800;cursor:pointer;">ورود به پروفایل دانش‌آموز</button>
+            <a href="/teacher.html" style="padding:10px 20px;border-radius:12px;border:1px solid #cbd5e1;background:#f8fafc;color:#1e293b;font-weight:700;text-decoration:none;">ورود معلم</a>
+          </div>
+        </div>`;
+      const btn = $('tl-guest-login-btn');
+      if (btn) btn.addEventListener('click', () => showView('home'));
+      return;
+    }
+
+    stageEl.innerHTML = '<div style="text-align:center;padding:30px;color:#64748b;">در حال بارگذاری درسنامه‌های معلم...</div>';
+    try {
+      const r = await fetch('/api/student/teacher-lessons', { credentials: 'same-origin' });
+      const d = await r.json().catch(() => ({}));
+      const items = (d && d.lessons) || [];
+      if (!items.length) {
+        stageEl.innerHTML = `
+          <div style="background:#fff;border:1px dashed #cbd5e1;border-radius:18px;padding:30px 20px;text-align:center;color:#64748b;max-width:640px;margin:14px auto;">
+            <div style="font-size:2rem;margin-bottom:8px;">📝</div>
+            <strong style="color:#1e293b;display:block;margin-bottom:6px;">هنوز درسنامه‌ای توسط معلم مدرسه شما منتشر نشده است</strong>
+            <div style="font-size:0.9rem;">به محض اینکه معلم شما از پنل معلم پست یا ویس جدیدی منتشر کند، اینجا نمایش داده می‌شود.</div>
+          </div>`;
+        return;
+      }
+      stageEl.innerHTML = `<div style="display:flex;flex-direction:column;gap:16px;max-width:860px;margin:0 auto;">${items.map((p) => `
+        <article style="background:#fff;border:1px solid #e2e8f0;border-radius:20px;padding:20px 24px;box-shadow:0 4px 16px rgba(15,23,42,0.05);">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-bottom:12px;padding-bottom:10px;border-bottom:1px solid #f1f5f9;">
+            <div style="display:flex;align-items:center;gap:10px;">
+              <span style="width:42px;height:42px;border-radius:12px;background:linear-gradient(135deg,#4f46e5,#047857);color:#fff;display:inline-flex;align-items:center;justify-content:center;font-size:1.2rem;">👨‍🏫</span>
+              <div>
+                <strong style="display:block;color:#0f172a;font-size:0.98rem;">${esc(p.teacher_name || 'معلم کلاس')}</strong>
+                <small style="color:#64748b;">🏫 ${esc(p.school_name || '')}</small>
+              </div>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;">
+              <span style="background:#eef2ff;color:#4338ca;padding:4px 11px;border-radius:999px;font-size:0.78rem;font-weight:800;">${esc(p.subject_label || 'درسنامه')}</span>
+              <span style="background:#ecfdf5;color:#047857;padding:4px 11px;border-radius:999px;font-size:0.78rem;font-weight:800;">${esc(p.kind_label || 'درسنامه کامل')}</span>
+              ${p.chapter_label ? `<span style="background:#f1f5f9;color:#334155;padding:4px 11px;border-radius:999px;font-size:0.78rem;font-weight:700;">${esc(p.chapter_label)}</span>` : ''}
+            </div>
+          </div>
+          <h2 style="margin:0 0 10px;color:#1e1b4b;font-size:1.18rem;">${esc(p.title)}</h2>
+          ${p.image_url ? `<div style="margin:12px 0;"><img src="${esc(p.image_url)}" alt="${esc(p.title)}" style="max-width:100%;max-height:420px;border-radius:14px;border:1px solid #e2e8f0;display:block;" /></div>` : ''}
+          ${p.audio_url ? `<div style="margin:12px 0;padding:10px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;"><div style="font-size:0.82rem;font-weight:700;color:#4338ca;margin-bottom:6px;">🎙️ توضیح صوتی معلم:</div><audio controls src="${esc(p.audio_url)}" style="width:100%;height:38px;"></audio></div>` : ''}
+          <div style="color:#1e293b;line-height:1.95;font-size:0.96rem;white-space:pre-line;">${esc(p.caption)}</div>
+          ${p.golden_note ? `<div style="margin-top:14px;padding:12px 16px;background:#fefce8;border-right:4px solid #eab308;border-radius:10px;color:#713f12;font-weight:700;line-height:1.8;">💡 نکته طلایی: ${esc(p.golden_note)}</div>` : ''}
+          ${p.link_url ? `<div style="margin-top:12px;"><a href="${esc(p.link_url)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;background:#eef2ff;color:#4338ca;padding:8px 14px;border-radius:10px;font-weight:800;text-decoration:none;font-size:0.86rem;">🔗 مشاهده یا دانلود فایل پیوست</a></div>` : ''}
+          ${p.tags_text ? `<div style="margin-top:12px;font-size:0.82rem;color:#4f46e5;font-weight:700;">${esc(p.tags_text)}</div>` : ''}
+        </article>
+      `).join('')}</div>`;
+    } catch {
+      stageEl.innerHTML = '<div style="text-align:center;padding:24px;color:#dc2626;">خطا در بارگذاری درسنامه‌های معلم.</div>';
+    }
+  }
+
   function openLessonHub(preferredChapterKey) {
+    const chKeys = getSortedChapterKeys();
     if (preferredChapterKey && state.chapters[preferredChapterKey]) {
       state.activeChapterKey = preferredChapterKey;
+      state.activeSubject = getChapterSubject(state.chapters[preferredChapterKey]);
     } else if (state.profile) {
       const g = state.profile.account.grade;
-      state.activeChapterKey = g === 9 ? 'g9-ch4' : g === 8 ? 'g8-ch4' : 'g7-ch5';
+      const gKeys = chKeys.filter((k) => getChapterSubject(state.chapters[k]) === 'math' && state.chapters[k].grade === g);
+      state.activeSubject = 'math';
+      if (g === 9 && state.chapters['g9-ch4']) state.activeChapterKey = 'g9-ch4';
+      else if (g === 8 && state.chapters['g8-ch4']) state.activeChapterKey = 'g8-ch4';
+      else if (g === 7 && state.chapters['g7-ch5']) state.activeChapterKey = 'g7-ch5';
+      else if (gKeys.length) state.activeChapterKey = gKeys[0];
+    } else if (!state.chapters[state.activeChapterKey] || (!isAuthenticated() && Number(state.chapters[state.activeChapterKey]?.chapterNum) !== 1)) {
+      const mathKeys = chKeys.filter((k) => getChapterSubject(state.chapters[k]) === 'math');
+      const firstOpen = mathKeys.find((k) => Number(state.chapters[k].chapterNum) === 1) || chKeys[0];
+      if (firstOpen) {
+        state.activeChapterKey = firstOpen;
+        state.activeSubject = getChapterSubject(state.chapters[firstOpen]);
+      }
     }
     state.activeStepId = 'l1';
     showView('lesson-hub');
     renderLessonHub();
   }
 
-  function getSortedChapterKeys() {
-    return Object.keys(state.chapters).sort((a, b) => {
-      const ca = state.chapters[a];
-      const cb = state.chapters[b];
-      if ((ca.grade || 0) !== (cb.grade || 0)) return (ca.grade || 0) - (cb.grade || 0);
-      return (ca.chapterNum || 0) - (cb.chapterNum || 0);
-    });
+  function getSortedChapterKeys(subjectFilter) {
+    return Object.keys(state.chapters)
+      .filter((k) => !subjectFilter || getChapterSubject(state.chapters[k]) === subjectFilter)
+      .sort((a, b) => {
+        const ca = state.chapters[a];
+        const cb = state.chapters[b];
+        if ((ca.grade || 0) !== (cb.grade || 0)) return (ca.grade || 0) - (cb.grade || 0);
+        return (ca.chapterNum || 0) - (cb.chapterNum || 0);
+      });
   }
 
   function renderLessonHub() {
-    const chKeys = getSortedChapterKeys();
-    const ch = state.chapters[state.activeChapterKey] || state.chapters[chKeys[0]];
-    if (!ch) return;
-    if (!state.lastChapterByGrade) state.lastChapterByGrade = { 7: 'g7-ch5', 8: 'g8-ch4', 9: 'g9-ch4' };
-    state.lastChapterByGrade[ch.grade] = ch.key;
+    const allKeys = getSortedChapterKeys();
+    const authed = isAuthenticated();
+    let ch = state.chapters[state.activeChapterKey];
+    if (!ch) {
+      ch = state.chapters[allKeys[0]];
+      if (!ch) return;
+      state.activeChapterKey = ch.key;
+    }
+    const activeSubject = getChapterSubject(ch);
+    const activeGrade = Number(ch.grade) || 6;
+    state.activeSubject = activeSubject;
+    state.activeGrade = activeGrade;
 
-    // Reward pill if logged in
+    if (!state.lastChapterByGrade) state.lastChapterByGrade = {};
+    if (!state.lastChapterBySubject) state.lastChapterBySubject = {};
+    state.lastChapterBySubject[activeSubject] = ch.key;
+    state.lastChapterByGrade[activeGrade] = ch.key;
+
+    // Reward pill / Teacher access pill
     const rwPill = $('hub-reward-pill');
+    const goProfBtn = $('hub-go-profile-btn');
     if (state.profile) {
       const rw = state.profile.rewards;
       rwPill.textContent = `نمره تشویقی: +${fa(rw.bonus_grade.toString().replace('.', '/'))} (${fa(rw.progress_in_step)}/۱۰)`;
       rwPill.classList.remove('hidden');
-      $('hub-go-profile-btn').textContent = 'پروفایل من ←';
+      goProfBtn.textContent = 'پروفایل من ←';
+    } else if (state.isTeacherLoggedIn) {
+      rwPill.textContent = '👨‍🏫 دسترسی کامل معلم (تمام ۵۸ فصل باز)';
+      rwPill.classList.remove('hidden');
+      goProfBtn.textContent = 'پنل معلم ←';
     } else {
       rwPill.classList.add('hidden');
-      $('hub-go-profile-btn').textContent = 'ورود به پروفایل ←';
+      goProfBtn.textContent = 'ورود به پروفایل ←';
     }
 
-    // Subject Switcher Bar (Math active | Physics & Chemistry coming soon)
-    const subjectEl = $('subject-switcher');
-    if (subjectEl) {
-      const totalChapters = chKeys.length;
-      subjectEl.innerHTML = `
-        <button type="button" role="tab" aria-selected="true" class="subject-card active" data-subject="math">
-          <span class="subject-active-dot" aria-hidden="true"></span>
-          <span class="subject-card-content">
-            <span class="subject-ico" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M18 4H6l6 8-6 8h12"/></svg>
-            </span>
-            <span class="subject-text">
-              <strong class="subject-title">ریاضی</strong>
-              <small class="subject-sub">${fa(totalChapters)} فصل • فعال</small>
-            </span>
-          </span>
-        </button>
-        <button type="button" role="tab" aria-selected="false" class="subject-card subject-locked" data-subject="physics" aria-label="فیزیک — به‌زودی">
-          <span class="subject-card-content">
-            <span class="subject-ico ico-physics" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(30 12 12)"/><ellipse cx="12" cy="12" rx="10" ry="4" transform="rotate(-30 12 12)"/></svg>
-            </span>
-            <span class="subject-text">
-              <strong class="subject-title">فیزیک</strong>
-              <small class="subject-sub">پایه‌های هفتم تا نهم</small>
-            </span>
-          </span>
-          <span class="subject-lock-badge">🔒 به‌زودی</span>
-        </button>
-        <button type="button" role="tab" aria-selected="false" class="subject-card subject-locked" data-subject="chemistry" aria-label="شیمی — به‌زودی">
-          <span class="subject-card-content">
-            <span class="subject-ico ico-chemistry" aria-hidden="true">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6"/><path d="M10 3v6.5L4.5 18A2 2 0 0 0 6.2 21h11.6a2 2 0 0 0 1.7-3L14 9.5V3"/><path d="M8.5 14h7"/></svg>
-            </span>
-            <span class="subject-text">
-              <strong class="subject-title">شیمی</strong>
-              <small class="subject-sub">پایه‌های هفتم تا نهم</small>
-            </span>
-          </span>
-          <span class="subject-lock-badge">🔒 به‌زودی</span>
-        </button>
-      `;
-      subjectEl.querySelectorAll('.subject-card').forEach((btn) => {
-        btn.addEventListener('click', () => {
-          const subj = btn.dataset.subject;
-          if (subj === 'physics') {
-            showToast('بخش فیزیک پایه‌های هفتم تا نهم با درسنامه، آزمایشگاه و بانک سوال به‌زودی فعال می‌شود 🔒', 'info', 3500);
-          } else if (subj === 'chemistry') {
-            showToast('بخش شیمی پایه‌های هفتم تا نهم با درسنامه، آزمایشگاه و بانک سوال به‌زودی فعال می‌شود 🔒', 'info', 3500);
-          }
-        });
-      });
-    }
+    // 1. Grade Switcher + 2. Grade-Scoped Subject Switcher
+    renderGradeAndSubjectBars(activeGrade, activeSubject, authed);
 
-    // Clean 2-level Grade -> Chapter Switcher (all 26 chapters organized cleanly)
-    const grades = [7, 8, 9].filter((g) => chKeys.some((k) => state.chapters[k].grade === g));
-    const activeGrade = ch.grade || grades[0];
-    const gradeChapters = chKeys.filter((k) => state.chapters[k].grade === activeGrade);
-    const gradeNames = { 7: 'پایه هفتم', 8: 'پایه هشتم', 9: 'پایه نهم' };
+    // 3. Chapter Switcher (filtered strictly by activeGrade + activeSubject!)
+    const gradeNames = { 6: 'پایه ششم', 7: 'پایه هفتم', 8: 'پایه هشتم', 9: 'پایه نهم' };
+    const visibleChapters = getSortedChapterKeys(activeSubject).filter(
+      (k) => Number(state.chapters[k].grade) === activeGrade
+    );
 
     $('chapter-switcher').innerHTML = `
       <div class="chapter-switcher-box">
-        <div class="grade-tabs-row" role="tablist" aria-label="انتخاب پایه تحصیلی">
-          <span class="switcher-row-label">۱. انتخاب پایه:</span>
-          ${grades.map((g) => {
-            const gKeys = chKeys.filter((k) => state.chapters[k].grade === g);
-            const targetKey = (state.lastChapterByGrade[g] && state.chapters[state.lastChapterByGrade[g]])
-              ? state.lastChapterByGrade[g]
-              : gKeys[0];
-            return `<button type="button" role="tab" aria-selected="${g === activeGrade ? 'true' : 'false'}" class="grade-tab-btn ${g === activeGrade ? 'active' : ''}" data-ck="${targetKey}">
-              <span>${gradeNames[g] || `پایه ${fa(g)}`}</span>
-              <span class="grade-tab-count">${fa(gKeys.length)} فصل</span>
-            </button>`;
-          }).join('')}
-        </div>
         <div class="chapter-pills-row">
-          <span class="switcher-row-label" style="padding-top:7px;">۲. انتخاب فصل:</span>
+          <span class="switcher-row-label" style="padding-top:7px;">۳. انتخاب فصل:</span>
           <div class="chapter-pills-grid">
-            ${gradeChapters.map((k) => {
+            ${visibleChapters.map((k) => {
               const c = state.chapters[k];
-              return `<button type="button" class="chapter-pill-btn ${k === ch.key ? 'active' : ''}" data-ck="${k}">${esc(c.title)}</button>`;
+              const isLockedForGuest = !authed && Number(c.chapterNum) >= 2;
+              return `<button type="button" class="chapter-pill-btn ${k === ch.key ? 'active' : ''} ${isLockedForGuest ? 'is-locked' : ''}" data-ck="${k}">
+                <span>${esc(c.shortTitle || c.title)}</span>
+                ${isLockedForGuest ? '<span class="pill-lock" aria-label="قفل مهمان">🔒</span>' : ''}
+              </button>`;
             }).join('')}
           </div>
         </div>
       </div>
     `;
-    $('chapter-switcher').querySelectorAll('.grade-tab-btn, .chapter-pill-btn').forEach((b) => {
+    $('chapter-switcher').querySelectorAll('.chapter-pill-btn').forEach((b) => {
       b.addEventListener('click', () => {
         state.activeChapterKey = b.dataset.ck;
         state.activeStepId = 'l1';
@@ -1093,10 +1301,28 @@
 
     // Banner
     const banner = $('chapter-banner');
-    banner.className = `chapter-banner accent-${ch.accent || 'indigo'}`;
-    $('ch-grade-pill').textContent = ch.gradeLabel;
+    banner.className = `chapter-banner accent-${ch.accent || ch.color || 'indigo'}`;
+    const subjDef = SUBJECT_DEFS.find((s) => s.id === activeSubject);
+    $('ch-grade-pill').textContent = `${gradeNames[activeGrade] || ch.gradeLabel} • ${subjDef ? subjDef.title : ''}`;
     $('ch-title').textContent = ch.title;
     $('ch-subtitle').textContent = ch.subtitle;
+
+    // Guest 1-Chapter Gate: chapterNum >= 2 is locked for guests!
+    const isChapterLocked = !authed && Number(ch.chapterNum) >= 2;
+    if (isChapterLocked) {
+      $('lesson-stepper').innerHTML = '';
+      const stage = $('lesson-stage');
+      const pracCount = (state.practiceCounts[ch.key]?.mcq || 0) + (state.practiceCounts[ch.key]?.desc || 0);
+      stage.innerHTML = buildGuestLockHtml(
+        `${ch.title} — مخصوص دانش‌آموزان و معلمان عضو`,
+        'برای مشاهده تمام فصل‌ها و بانک سوال کامل، وارد پروفایل دانش‌آموز یا معلم شوید',
+        `<strong style="display:block;margin-bottom:8px;">${esc(ch.title)}</strong>
+         <p style="margin:0 0 6px;">شامل ${fa((ch.lessons || []).length)} درس گام‌به‌گام، آزمایشگاه تعاملی، ${fa((ch.videos || []).length)} ویدئوی آموزشی و ${fa(pracCount)} سوال استاندارد تستی و تشریحی.</p>
+         <p style="margin:0;">در حالت مهمان، فصل ۱ هر درس برای آشنایی آزاد است؛ با ورود به حساب کاربری تمام ۵۸ فصل به‌طور کامل باز می‌شوند.</p>`
+      );
+      wireGuestUnlockButtons(stage);
+      return;
+    }
 
     // Premium Structured Chapter Deck (Zero hidden overflow, zero cut-off!)
     const hasVideos = Array.isArray(ch.videos) && ch.videos.length > 0;
@@ -1185,7 +1411,10 @@
           </div>
           <h4>${esc(title)}</h4>
           <p>${esc(desc)}</p>
-          <button type="button" class="btn btn-primary btn-sm guest-unlock-login-btn">ورود به پروفایل من</button>
+          <div class="guest-lock-actions">
+            <button type="button" class="btn btn-primary btn-sm guest-unlock-login-btn">ورود دانش‌آموز</button>
+            <a href="/teacher.html" class="btn btn-outline btn-sm">ورود معلم</a>
+          </div>
         </div>
       </div>
     `;
@@ -1198,18 +1427,23 @@
   }
 
   function renderSingleLesson(stage, ch, lesson, lIdx) {
-    const isLoggedIn = Boolean(state.profile);
+    const isLoggedIn = isAuthenticated();
     const nextStep = lIdx + 1 < ch.lessons.length ? ch.lessons[lIdx + 1].id : 'lab';
     const nextLabel = lIdx + 1 < ch.lessons.length ? `درس بعدی: ${ch.lessons[lIdx + 1].num} ←` : 'برو به آزمایشگاه تعاملی ←';
     const prevStep = lIdx > 0 ? ch.lessons[lIdx - 1].id : null;
+    const g6VisualHtml =
+      ch.grade === 6 && window.MadarG6Visuals && typeof window.MadarG6Visuals.renderLessonVisual === 'function'
+        ? (window.MadarG6Visuals.renderLessonVisual(ch, lesson) || '')
+        : '';
 
     // Guest visitors see balanced preview: summary + first 2 sections + goldenRule + 1st worked example + compact blurred lock
     if (!isLoggedIn) {
       const previewSecs = Array.isArray(lesson.sections) ? lesson.sections.slice(0, 2) : [];
       const firstEx = Array.isArray(lesson.examples) && lesson.examples.length ? lesson.examples[0] : null;
+      const tryItArr = Array.isArray(lesson.tryIt) ? lesson.tryIt : (lesson.tryIt && lesson.tryIt.q ? [lesson.tryIt] : []);
       const teaserItem =
         (lesson.examples && lesson.examples[1] && `مثال حل‌شده ۲: ${lesson.examples[1].q}`) ||
-        (lesson.tryIt && lesson.tryIt[0] && `تمرین فوری: ${lesson.tryIt[0].q}`) ||
+        (tryItArr[0] && `تمرین فوری: ${tryItArr[0].q}`) ||
         (lesson.traps && lesson.traps[0]) ||
         'ادامه مثال‌های حل‌شده، تمرین‌های فوری و تله‌های امتحانی این درس';
 
@@ -1220,6 +1454,7 @@
             <h2>${esc(lesson.title)}</h2>
             <p>${esc(lesson.summary)}</p>
           </div>
+          ${g6VisualHtml}
 
           ${previewSecs.length ? `
             <div class="card" style="display:flex; flex-direction:column; gap:14px;">
@@ -1267,6 +1502,7 @@
           <h2>${esc(lesson.title)}</h2>
           <p>${esc(lesson.summary)}</p>
         </div>
+        ${g6VisualHtml}
 
         ${lesson.sections && lesson.sections.length ? `
           <div class="card" style="display:flex; flex-direction:column; gap:14px;">
@@ -1288,24 +1524,26 @@
         <div class="card keypoints-card">
           <h3>نکات کلیدی</h3>
           <ul class="keypoints-list">
-            ${lesson.keyPoints.map((kp) => `<li>${esc(kp)}</li>`).join('')}
+            ${(lesson.keyPoints || []).map((kp) => `<li>${esc(kp)}</li>`).join('')}
           </ul>
         </div>
 
-        ${lesson.examples.map((ex, ei) => `
+        ${(lesson.examples || []).map((ex, ei) => `
           <div class="example-card">
             <div class="example-q">مثال حل‌شده ${fa(ei + 1)}: ${esc(ex.q)}</div>
             <ol class="example-steps">
-              ${ex.steps.map((st) => `<li>${esc(st)}</li>`).join('')}
+              ${(ex.steps || []).map((st) => `<li>${esc(st)}</li>`).join('')}
             </ol>
           </div>
         `).join('')}
 
-        ${lesson.tryIt && lesson.tryIt.length ? `
+        ${(() => {
+          const tryList = Array.isArray(lesson.tryIt) ? lesson.tryIt : (lesson.tryIt && lesson.tryIt.q ? [lesson.tryIt] : []);
+          return tryList.length ? `
           <div class="card" style="border-color:#a7f3d0; background:linear-gradient(180deg, #ffffff, #f0fdf4);">
             <h3 style="font-size:1.12rem; color:var(--emerald); margin:0 0 12px;">✏️ خودت امتحان کن! (تمرین فوری همین درس)</h3>
             <div style="display:flex; flex-direction:column; gap:12px;">
-              ${lesson.tryIt.map((t, ti) => `
+              ${tryList.map((t, ti) => `
                 <div style="padding:14px 16px; border-radius:14px; background:#fff; border:1px solid #d1fae5;">
                   <div style="font-weight:700; color:var(--text); margin-bottom:8px;">سوال ${fa(ti + 1)}: ${esc(t.q)}</div>
                   <button type="button" class="btn btn-outline btn-sm reveal-tryit-btn" data-ti="${ti}">👁️ نمایش پاسخ و راه‌حل</button>
@@ -1316,7 +1554,8 @@
               `).join('')}
             </div>
           </div>
-        ` : ''}
+        ` : '';
+        })()}
 
         ${lesson.traps && lesson.traps.length ? `
           <div class="trap-box">
@@ -1360,21 +1599,22 @@
   }
 
   function renderInteractiveLab(stage, ch) {
-    if (!state.profile && ch.key !== 'g7-ch5') {
+    const authed = isAuthenticated();
+    if (!authed && Number(ch.chapterNum) !== 1) {
       stage.innerHTML = buildGuestLockHtml(
-        'آزمایشگاه این فصل مخصوص دانش‌آموزان عضو است',
-        `می‌توانید آزمایشگاه فصل ۵ هفتم (اعداد اول و نمودار درختی) را رایگان امتحان کنید؛ برای دسترسی به آزمایشگاه ${ch.title} وارد پروفایل خود شوید.`,
+        'آزمایشگاه این فصل مخصوص کاربران عضو است',
+        'برای مشاهده تمام فصل‌ها و بانک سوال کامل، وارد پروفایل دانش‌آموز یا معلم شوید',
         `<strong style="display:block;margin-bottom:8px;">آزمایشگاه تعاملی ${esc(ch.title)}</strong><p style="margin:0;">محیط آزمایشگاهی تعاملی برای درک عمیق مفاهیم فصل با نمودارهای زنده و کنترل‌های عددی.</p>`
       );
       wireGuestUnlockButtons(stage);
       return;
     }
     if (window.MadarLabs && typeof window.MadarLabs.render === 'function') {
-      if (!state.profile) {
+      if (!authed) {
         stage.innerHTML = `
           <div class="card" style="margin-bottom:14px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; background:var(--emerald-soft); border-color:#a7f3d0;">
-            <span style="font-size:0.86rem; color:#065f46; font-weight:700;">پیش‌نمایش آزاد آزمایشگاه تعاملی • برای دسترسی به آزمایشگاه تمام فصل‌ها وارد پروفایل شوید.</span>
-            <button type="button" class="btn btn-primary btn-sm guest-unlock-login-btn">ورود به پروفایل من</button>
+            <span style="font-size:0.86rem; color:#065f46; font-weight:700;">پیش‌نمایش آزاد آزمایشگاه فصل ۱ • برای دسترسی به آزمایشگاه تمام ۵۸ فصل وارد پروفایل شوید.</span>
+            <button type="button" class="btn btn-primary btn-sm guest-unlock-login-btn">ورود دانش‌آموز</button>
           </div>
           <div id="guest-lab-mount"></div>
         `;
@@ -1387,10 +1627,10 @@
   }
 
   function renderChapterVideos(stage, ch) {
-    if (!state.profile) {
+    if (!isAuthenticated()) {
       stage.innerHTML = buildGuestLockHtml(
-        'ویدئوهای آموزشی مخصوص دانش‌آموزان عضو است',
-        `برای تماشای ویدئوهای تدریس ${ch.title} با ترافیک نیم‌بها وارد پروفایل دانش‌آموزی خود شوید.`,
+        'ویدئوهای آموزشی مخصوص کاربران عضو است',
+        `برای تماشای ویدئوهای تدریس ${ch.title} با ترافیک نیم‌بها وارد پروفایل دانش‌آموز یا معلم شوید.`,
         `<strong style="display:block;margin-bottom:8px;">ویدئوهای آموزشی ${esc(ch.title)}</strong><p style="margin:0;">مجموعه ویدئوهای حل تمرین و آموزش مفهومی فصل به تفکیک هر درس.</p>`
       );
       wireGuestUnlockButtons(stage);
@@ -1432,7 +1672,7 @@
   }
 
   function renderOpenPractice(stage, ch) {
-    const isGuest = !state.profile;
+    const isGuest = !isAuthenticated();
     if (!state.practiceCache[ch.key]) {
       stage.innerHTML = `
         <div class="card practice-banner-card" style="text-align:center; padding:28px;">
@@ -1469,20 +1709,45 @@
     const filter = state.practiceFilter || 'all';
     const lessonFilter = state.practiceLessonFilter || 'all';
     const levelFilter = state.practiceLevelFilter || 'all';
+    let styleFilter = state.practiceStyleFilter || 'all';
     const PAGE_SIZE = 15;
+
+    const styleGroups = [
+      { id: 'all', label: 'همه منابع', test: () => true },
+      { id: 'gaj', label: 'گاج و گاج IQ', test: (s) => s.includes('گاج') },
+      { id: 'kheili', label: 'خیلی سبز', test: (s) => s.includes('خیلی سبز') },
+      { id: 'ghalamchi', label: 'کانون قلم‌چی', test: (s) => s.includes('قلم‌چی') },
+      { id: 'mobtakeran_mehromah', label: 'مبتکران و مهروماه', test: (s) => s.includes('مبتکران') || s.includes('مهروماه') || s.includes('مهر و ماه') },
+      { id: 'sampad', label: 'تیزهوشان سمپاد', test: (s) => s.includes('سمپاد') || s.includes('تیزهوشان') || s.includes('مالتیپل') || s.includes('IQ') || s.includes('کمپلکس') || s.includes('مرشد') },
+      { id: 'standard', label: 'کتاب درسی و امتحانی', test: (s) => !s || s.includes('کتاب درسی') || s.includes('امتحانی') || s === 'تستی' || s === 'تشریحی' },
+    ];
+
+    const allCombinedPool = [...allMcqs, ...allDescs];
+    const styleCounts = {};
+    styleGroups.forEach((g) => {
+      styleCounts[g.id] = g.id === 'all'
+        ? allCombinedPool.length
+        : allCombinedPool.filter((q) => g.test(String(q.style || ''))).length;
+    });
+    if (styleFilter !== 'all' && !styleCounts[styleFilter]) {
+      styleFilter = 'all';
+      state.practiceStyleFilter = 'all';
+    }
+    const activeStyleGroup = styleGroups.find((g) => g.id === styleFilter) || styleGroups[0];
 
     const matchLesson = (q) => lessonFilter === 'all' || q.cat === lessonFilter;
     const matchLevel = (q) => levelFilter === 'all' || (q.level || 'متوسط') === levelFilter;
+    const matchStyle = (q) => activeStyleGroup.test(String(q.style || ''));
 
     const combined = [];
     if (filter === 'all' || filter === 'mcq') {
       allMcqs.forEach((q) => {
-        if (matchLesson(q) && matchLevel(q)) combined.push({ kind: 'mcq', q });
+        if (matchLesson(q) && matchLevel(q) && matchStyle(q)) combined.push({ kind: 'mcq', q });
       });
     }
     if (filter === 'all' || filter === 'desc') {
       allDescs.forEach((q) => {
-        if (matchLesson(q) && matchLevel(q)) combined.push({ kind: 'desc', q });
+        if (matchLesson(q) && matchLevel(q) && matchStyle(q)) combined.push({ kind: 'desc', q });
       });
     }
 
@@ -1561,55 +1826,77 @@
     }).join('') : `
       <div class="card" style="text-align:center; padding:24px;">
         <strong>با این فیلترها سوالی یافت نشد.</strong>
-        <p class="muted" style="margin-top:6px;">فیلتر درس یا سطح دشواری را روی «همه» بگذارید.</p>
+        <p class="muted" style="margin-top:6px;">فیلتر درس، سطح دشواری یا منبع را روی «همه» بگذارید.</p>
       </div>
     `;
 
     const pagerHtml = totalPages > 1 ? `
-      <div class="card" style="display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:12px 16px; margin-top:16px;">
-        <button type="button" class="btn btn-outline btn-sm prac-page-btn" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>◀ صفحه قبلی</button>
-        <span style="font-weight:800; color:var(--indigo); font-size:0.92rem;">
+      <div class="card prac-pager-card">
+        <span class="prac-pager-info">
           صفحه ${fa(page)} از ${fa(totalPages)} (نمایش ${fa(startIdx + 1)} تا ${fa(Math.min(startIdx + PAGE_SIZE, totalFiltered))} از ${fa(totalFiltered)} سوال)
         </span>
-        <button type="button" class="btn btn-outline btn-sm prac-page-btn" data-page="${page + 1}" ${page >= totalPages ? 'disabled' : ''}>صفحه بعدی ▶</button>
+        <button type="button" class="btn btn-outline btn-sm prac-page-btn prac-prev" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>◀ صفحه قبلی</button>
+        <button type="button" class="btn btn-outline btn-sm prac-page-btn prac-next" data-page="${page + 1}" ${page >= totalPages ? 'disabled' : ''}>صفحه بعدی ▶</button>
       </div>
     ` : '';
 
     stage.innerHTML = `
       <div class="card practice-banner-card">
-        <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:10px; flex-wrap:wrap;">
-          <div>
+        <div class="practice-head-row">
+          <div class="practice-head-info">
             <strong>بانک تمرین جامع ${esc(ch.title)} (${fa(allMcqs.length + allDescs.length)} سوال استاندارد)</strong>
-            <p style="margin:4px 0 0;">
+            <p class="practice-head-desc">
               ${state.profile
                 ? (state.profile.is_preview
                   ? 'حالت پیش‌نمایش معلم: پاسخ‌ها جهت بررسی نمایش داده می‌شوند و روی نمره دانش‌آموز ذخیره نمی‌شوند.'
                   : 'پاسخ درست سوالات تستی روی جایزه +۰/۲۵ نمره تشویقی حساب می‌شود؛ پاسخنامه سوالات تشریحی برای تمرین در دفتر پنهان است.')
-                : 'مجموعه استاندارد تستی و تشریحی (برگرفته از سبک کتاب درسی، قلم‌چی، خیلی سبز، گاج و مهر و ماه).'}
+                : state.isTeacherLoggedIn
+                  ? 'حالت دسترسی کامل معلم: تمام سوالات تستی و تشریحی و پاسخنامه‌های این فصل بدون محدودیت باز هستند.'
+                  : 'مجموعه استاندارد تستی و تشریحی (برگرفته از سبک کتاب درسی، قلم‌چی، خیلی سبز، گاج و مهر و ماه).'}
+            </p>
+            <p class="muted practice-head-sources">
+              ${Number(ch.grade) === 6 || String(ch.key).startsWith('g6-')
+                ? 'منابع و سبک‌های مرجع پایه ششم: استاندارد کتاب درسی و امتحانی نوبت • کانون قلم‌چی • خیلی سبز (و هوش مالتیپل) • گاج و گاج IQ • مرشد مبتکران • کمپلکس مهروماه • تیزهوشان سمپاد'
+                : 'منابع و سبک‌های مرجع: استاندارد کتاب درسی و امتحانی • کانون قلم‌چی • خیلی سبز • گاج و گاج IQ • مهر و ماه'}
             </p>
           </div>
-          <div style="display:flex; gap:6px; flex-wrap:wrap;">
-            <button type="button" class="btn btn-sm ${filter === 'all' ? 'btn-primary' : 'btn-outline'} prac-filter-btn" data-pf="all">همه (${fa(allMcqs.length + allDescs.length)})</button>
-            <button type="button" class="btn btn-sm ${filter === 'mcq' ? 'btn-primary' : 'btn-outline'} prac-filter-btn" data-pf="mcq">تستی (${fa(allMcqs.length)})</button>
-            <button type="button" class="btn btn-sm ${filter === 'desc' ? 'btn-primary' : 'btn-outline'} prac-filter-btn" data-pf="desc">تشریحی (${fa(allDescs.length)})</button>
+          <div class="prac-type-tabs">
+            <button type="button" class="prac-chip ${filter === 'all' ? 'active' : ''} prac-filter-btn" data-pf="all">همه (${fa(allMcqs.length + allDescs.length)})</button>
+            <button type="button" class="prac-chip ${filter === 'mcq' ? 'active' : ''} prac-filter-btn" data-pf="mcq">تستی (${fa(allMcqs.length)})</button>
+            <button type="button" class="prac-chip ${filter === 'desc' ? 'active' : ''} prac-filter-btn" data-pf="desc">تشریحی (${fa(allDescs.length)})</button>
           </div>
         </div>
-        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; padding-top:12px; border-top:1px solid var(--border); align-items:center;">
-          <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
-            <span class="muted" style="font-size:0.82rem; font-weight:700;">فیلتر درس:</span>
-            ${['all', 'l1', 'l2', 'l3', 'l4'].map((lid) => `
-              <button type="button" class="btn btn-sm ${lessonFilter === lid ? 'btn-primary' : 'btn-outline'} prac-les-btn" data-les="${lid}">
-                ${lid === 'all' ? 'همه درس‌ها' : lessonLabels[lid]}
-              </button>
-            `).join('')}
+        <div class="practice-filters-panel">
+          <div class="prac-filter-group">
+            <span class="prac-filter-lbl">فیلتر درس:</span>
+            <div class="prac-chip-row prac-row-5">
+              ${['all', 'l1', 'l2', 'l3', 'l4'].map((lid) => `
+                <button type="button" class="prac-chip ${lessonFilter === lid ? 'active' : ''} prac-les-btn" data-les="${lid}">
+                  ${lid === 'all' ? 'همه' : lessonLabels[lid]}
+                </button>
+              `).join('')}
+            </div>
           </div>
-          <div style="display:flex; gap:5px; flex-wrap:wrap; align-items:center;">
-            <span class="muted" style="font-size:0.82rem; font-weight:700;">سطح:</span>
-            ${['all', 'ساده', 'متوسط', 'پیشرفته', 'امتحانی'].map((lv) => `
-              <button type="button" class="btn btn-sm ${levelFilter === lv ? 'btn-primary' : 'btn-outline'} prac-lvl-btn" data-lvl="${lv}">
-                ${lv === 'all' ? 'همه سطوح' : lv}
-              </button>
-            `).join('')}
+          <div class="prac-filter-group">
+            <span class="prac-filter-lbl">سطح:</span>
+            <div class="prac-chip-row prac-row-5">
+              ${['all', 'ساده', 'متوسط', 'پیشرفته', 'امتحانی'].map((lv) => `
+                <button type="button" class="prac-chip ${levelFilter === lv ? 'active' : ''} prac-lvl-btn" data-lvl="${lv}">
+                  ${lv === 'all' ? 'همه' : lv}
+                </button>
+              `).join('')}
+            </div>
+          </div>
+          <div class="prac-filter-group prac-filter-group-wide">
+            <span class="prac-filter-lbl">منبع / سبک:</span>
+            <div class="prac-style-grid">
+              ${styleGroups.filter((g) => g.id === 'all' || styleCounts[g.id] > 0).map((g) => `
+                <button type="button" class="prac-chip ${styleFilter === g.id ? 'active' : ''} prac-style-btn" data-style="${g.id}">
+                  <span>${esc(g.label)}</span>
+                  <small>(${fa(styleCounts[g.id] || 0)})</small>
+                </button>
+              `).join('')}
+            </div>
           </div>
         </div>
       </div>
@@ -1634,7 +1921,7 @@
       if (filterBar) {
         filterBar.innerHTML = `
           <strong style="color:var(--text);">پیش‌نمایش بانک تمرین ${esc(ch.title)} (۵ سوال نمونه با پاسخنامه)</strong>
-          <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">پنج سوال اول این فصل برای آشنایی شما باز است. برای دسترسی به بیش از ۹۰۰ سوال کامل و دریافت نمره تشویقی وارد پروفایل شوید.</p>
+          <p class="muted" style="margin:4px 0 0; font-size:0.86rem;">پنج سوال اول این فصل برای آشنایی شما باز است (طراحی‌شده بر اساس سبک کتاب درسی، کانون قلم‌چی، خیلی سبز، گاج IQ، مبتکران و مهروماه). برای دسترسی به تمام سوالات و دریافت نمره تشویقی وارد پروفایل شوید.</p>
         `;
       }
     }
@@ -1658,6 +1945,14 @@
     stage.querySelectorAll('.prac-lvl-btn').forEach((b) => {
       b.addEventListener('click', () => {
         state.practiceLevelFilter = b.dataset.lvl;
+        state.practicePage = 1;
+        renderOpenPractice(stage, ch);
+      });
+    });
+
+    stage.querySelectorAll('.prac-style-btn').forEach((b) => {
+      b.addEventListener('click', () => {
+        state.practiceStyleFilter = b.dataset.style;
         state.practicePage = 1;
         renderOpenPractice(stage, ch);
       });
@@ -1775,8 +2070,23 @@
     $('card-lesson-hub').addEventListener('click', () => openLessonHub());
     $('login-back-btn').addEventListener('click', () => showView('home'));
     $('hub-back-btn').addEventListener('click', () => showView(state.profile ? 'profile' : 'home'));
-    $('hub-go-profile-btn').addEventListener('click', () => showView(state.profile ? 'profile' : 'login'));
+    $('hub-go-profile-btn').addEventListener('click', () => {
+      if (state.profile) showView('profile');
+      else if (state.isTeacherLoggedIn) window.location.href = '/teacher.html';
+      else showView('login');
+    });
     $('pf-open-lessons-btn').addEventListener('click', () => openLessonHub());
+    const liveClassBtn = $('pf-live-class-btn');
+    if (liveClassBtn) {
+      liveClassBtn.addEventListener('click', () => openStudentLiveClass(liveClassBtn));
+    }
+    const liveJoinBtn = $('pf-live-join-btn');
+    if (liveJoinBtn) {
+      liveJoinBtn.addEventListener('click', (e) => {
+        e.preventDefault();
+        openStudentLiveClass(liveJoinBtn);
+      });
+    }
 
     // Login Form with Persian inline validation
     const schoolInput = $('school-code-input');
@@ -1838,8 +2148,8 @@
           }),
         });
         state.profile = res.profile;
-        renderProfile();
         showView('profile');
+        renderProfile();
         showToast(`خوش آمدی ${res.profile.account.full_name.split(' ')[0]}!`, 'success');
       } catch (err) {
         errBox.textContent = translateErrorToPersian(err);
@@ -2067,29 +2377,60 @@
       );
       const heroPill = document.querySelector('.hero-pill');
       if (heroPill && totalChapters > 0) {
-        heroPill.innerHTML = `<span class="pill-dot" aria-hidden="true"></span> ویژه پایه‌های هفتم، هشتم و نهم • ${fa(totalChapters)} فصل کامل${totalQuestions > 0 ? ` • ${fa(totalQuestions.toLocaleString('en-US'))} سوال استاندارد` : ''}`;
+        heroPill.innerHTML = `<span class="pill-dot" aria-hidden="true"></span> ویژه پایه‌های ششم، هفتم، هشتم و نهم • ${fa(totalChapters)} فصل کامل${totalQuestions > 0 ? ` • ${fa(totalQuestions.toLocaleString('en-US'))} سوال استاندارد` : ''}`;
       }
       const lessonCardP = document.querySelector('#card-lesson-hub p');
       if (lessonCardP && totalChapters > 0) {
-        lessonCardP.textContent = `درسنامه‌های کامل ${fa(totalChapters)} فصل هفتم تا نهم با مثال‌های گام‌به‌گام، آزمایشگاه تعاملی و بانک ${totalQuestions > 0 ? fa(totalQuestions.toLocaleString('en-US')) + ' سوال' : 'تمرین آزاد'}.`;
+        lessonCardP.textContent = `درسنامه‌های کامل ${fa(totalChapters)} فصل ششم تا نهم (ریاضی، علوم، فارسی، نگارش و مطالعات ششم) با آزمایشگاه تعاملی و بانک ${totalQuestions > 0 ? fa(totalQuestions.toLocaleString('en-US')) + ' سوال' : 'تمرین آزاد'}.`;
       }
     } catch {
       state.chapters = { 'g7-ch4': G7_CH4_CHAPTER };
     }
 
-    // Check if student is already logged in
+    // Check if student OR teacher is already logged in (silent=1 avoids noisy 401 console error for guests)
     try {
-      const pRes = await api('/api/student/profile');
-      if (pRes && pRes.authenticated && pRes.profile) {
-        state.profile = pRes.profile;
-        renderProfile();
-        showView('profile', { replace: true });
-        return;
+      const pRes = await api('/api/student/profile?silent=1');
+      if (pRes && pRes.authenticated) {
+        if (pRes.isTeacher) {
+          state.isTeacherLoggedIn = true;
+          state.teacher = pRes.teacher || null;
+          updateTopbar();
+        } else if (pRes.profile) {
+          state.profile = pRes.profile;
+          showView('profile', { replace: true });
+          renderProfile();
+          return;
+        }
       }
     } catch {}
 
     showView('home', { replace: true });
   }
+
+  (function initStudentMotivations() {
+    const tips = [
+      'موفقیت نتیجه قدم‌های کوچک و پیوسته هر روز است؛ روزی ۱۵ دقیقه تمرین هدفمند معجزه می‌کند!',
+      'هیچ شاگرد برتری بدون اشتباه به نمره ۲۰ نرسیده؛ هر غلط در تمرین یعنی یک نمره بیشتر در امتحان!',
+      'اگر مفهومی را نفهمیدی، نشانه ضعف نیست؛ نشانه این است که مغزت آماده یادگیری یک مهارت جدید است.',
+      'به جای حفظ کردن فرمول‌ها، سعی کن یک بار با زبان خودت توضیحش بدهی؛ آن‌وقت هرگز فراموشت نمی‌شود.',
+      'آینده بزرگ از همین تمرین‌های ساده امروز ساخته می‌شود — ادامه بده، فوق‌العاده‌ای!',
+      'قبل از دیدن پاسخ تشریحی، فقط ۲ دقیقه خودت فکر کن؛ همین ۲ دقیقه ذهن را قوی‌تر می‌کند.',
+      'نظم در مطالعه از هوش بالا مهم‌تر است؛ هر روز کمی بهتر از دیروز باش!',
+      'مسئله‌های سخت فقط چند مسئله ساده هستند که کنار هم چیده شده‌اند — مرحله‌به‌مرحله بازشان کن.',
+      'یادگیری عمیق یعنی در آزمایشگاه تعاملی تغییر بدهی، ببینی و کشف کنی!',
+      'به خودت اعتماد کن؛ هر فصلی که کامل می‌کنی، یک پله به هدف بزرگت نزدیک‌تر می‌شوی.'
+    ];
+    let idx = Math.floor(Date.now() / 60000) % tips.length;
+    const textEl = document.getElementById('footer-motivation-text');
+    const nextBtn = document.getElementById('footer-motivation-next');
+    if (textEl) textEl.textContent = tips[idx];
+    if (nextBtn && textEl) {
+      nextBtn.addEventListener('click', () => {
+        idx = (idx + 1) % tips.length;
+        textEl.textContent = tips[idx];
+      });
+    }
+  })();
 
   init();
 })();

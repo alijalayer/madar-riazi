@@ -909,12 +909,12 @@
           }
           ${
             roadmap.length
-              ? `<div><div class="lesson-section-title">🗺️ نقشه راه فصل ۴</div><div class="lesson-roadmap-grid">${roadmap.map((r, i) => `<div class="lesson-roadmap-item"><span class="lesson-roadmap-step">گام ${toPersianDigits(i + 1)}</span><div>${escapeHtml(r)}</div></div>`).join('')}</div></div>`
+              ? `<div><div class="lesson-section-title">🗺️ نقشه راه فصل</div><div class="lesson-roadmap-grid">${roadmap.map((r, i) => `<div class="lesson-roadmap-item"><span class="lesson-roadmap-step">گام ${toPersianDigits(i + 1)}</span><div>${escapeHtml(r)}</div></div>`).join('')}</div></div>`
               : ''
           }
           ${
             glossary.length
-              ? `<div><div class="lesson-section-title">📚 واژه‌نامه سریع فصل ۴ (${toPersianDigits(glossary.length)} اصطلاح)</div><div class="lesson-glossary-grid">${glossary.map((g) => `<div class="lesson-glossary-card"><div class="lesson-glossary-term">${escapeHtml(g.term || '')}</div><div class="lesson-glossary-meaning">${escapeHtml(g.meaning || '')}</div></div>`).join('')}</div></div>`
+              ? `<div><div class="lesson-section-title">📚 واژه‌نامه سریع فصل (${toPersianDigits(glossary.length)} اصطلاح)</div><div class="lesson-glossary-grid">${glossary.map((g) => `<div class="lesson-glossary-card"><div class="lesson-glossary-term">${escapeHtml(g.term || '')}</div><div class="lesson-glossary-meaning">${escapeHtml(g.meaning || '')}</div></div>`).join('')}</div></div>`
               : ''
           }
           ${
@@ -929,7 +929,7 @@
           }
           ${
             videos.length
-              ? `<div><div class="lesson-section-title">🎬 ویدئوهای آپارات فصل ۴</div>${renderTeacherVideoCards(videos)}</div>`
+              ? `<div><div class="lesson-section-title">🎬 ویدئوهای آپارات فصل</div>${renderTeacherVideoCards(videos)}</div>`
               : ''
           }
         </div>
@@ -1147,6 +1147,8 @@
       }
       showDashboardError('');
       state.schools = data.schools || [];
+      state.mySchoolSlugs = Array.isArray(data.my_school_slugs) ? data.my_school_slugs : [];
+      state.isSuperAdmin = Boolean(data.is_super_admin);
       state.sessions = data.sessions || [];
       state.currentSession = data.currentSession || null;
       state.students = data.students || [];
@@ -1198,7 +1200,21 @@
 
   function renderAll() {
     const schools = state.schools || [];
-    const activeSchoolId = state.currentSession?.school_id || schools[0]?.id || 1;
+    const mySlugs = Array.isArray(state.mySchoolSlugs) ? state.mySchoolSlugs : [];
+    const mySchools = state.isSuperAdmin && mySlugs.length
+      ? schools.filter((s) => mySlugs.includes(s.slug))
+      : schools;
+    const otherSchools = state.isSuperAdmin && mySlugs.length
+      ? schools.filter((s) => !mySlugs.includes(s.slug))
+      : [];
+
+    const activeSchoolId = state.currentSession?.school_id || mySchools[0]?.id || schools[0]?.id || 1;
+    const activeSchoolObj = schools.find((s) => s.id === activeSchoolId) || null;
+    const isViewingOtherSchool = Boolean(
+      otherSchools.length && activeSchoolObj && otherSchools.some((s) => s.id === activeSchoolObj.id)
+    );
+    if (isViewingOtherSchool) state.showOtherSchools = true;
+
     const schoolSessions = state.sessions.filter((s) => (s.school_id || 1) === activeSchoolId);
 
     // Group sessions by unique class_code within active school
@@ -1213,18 +1229,35 @@
       '';
     const classChapters = classMap.get(activeClassCode) || [];
 
-    const schoolRowHtml = schools.length > 1
-      ? `<div class="hierarchy-row">
-          <span class="hierarchy-label">۱. انتخاب مدرسه:</span>
+    const renderSchoolBtn = (sc, extraCls = '') => {
+      const firstOfSchool = state.sessions.find((s) => (s.school_id || 1) === sc.id);
+      const isAct = sc.id === activeSchoolId;
+      const disabledAttr = firstOfSchool ? '' : 'disabled title="هنوز کلاسی برای این مدرسه ثبت نشده است"';
+      return `<button type="button" class="h-pill h-pill-school ${extraCls} ${isAct ? 'active' : ''}" data-session-id="${firstOfSchool ? firstOfSchool.id : ''}" ${disabledAttr}>${escapeHtml(sc.short_name || sc.name)}${firstOfSchool ? '' : ' <small style="opacity:0.7;">(بدون کلاس)</small>'}</button>`;
+    };
+
+    const firstMySession = mySchools.map((sc) => state.sessions.find((s) => (s.school_id || 1) === sc.id)).find(Boolean);
+
+    const otherDrawerHtml = otherSchools.length && state.showOtherSchools
+      ? `<div class="other-schools-drawer">
+          <div class="other-schools-drawer-head">
+            <span>🛠️ مدارس سایر همکاران (حالت پشتیبانی — فقط در صورت بروز مشکل تغییر دهید)</span>
+            ${isViewingOtherSchool && firstMySession ? `<button type="button" class="btn btn-outline btn-sm" data-session-id="${firstMySession.id}">← بازگشت به مدارس من</button>` : ''}
+          </div>
           <div class="hierarchy-pills">
-            ${schools.map((sc) => {
-              const firstOfSchool = state.sessions.find((s) => (s.school_id || 1) === sc.id);
-              const isAct = sc.id === activeSchoolId;
-              const disabledAttr = firstOfSchool ? '' : 'disabled title="هنوز کلاسی برای این مدرسه ثبت نشده است"';
-              return `<button type="button" class="h-pill h-pill-school ${isAct ? 'active' : ''}" data-session-id="${firstOfSchool ? firstOfSchool.id : ''}" ${disabledAttr}>${escapeHtml(sc.short_name || sc.name)}${firstOfSchool ? '' : ' <small style="opacity:0.7;">(بدون کلاس)</small>'}</button>`;
-            }).join('')}
+            ${otherSchools.map((sc) => renderSchoolBtn(sc, 'h-pill-other')).join('')}
           </div>
         </div>`
+      : '';
+
+    const schoolRowHtml = schools.length > 1
+      ? `<div class="hierarchy-row">
+          <span class="hierarchy-label">۱. مدارس من:</span>
+          <div class="hierarchy-pills" style="flex:1;">
+            ${mySchools.map((sc) => renderSchoolBtn(sc)).join('')}
+            ${otherSchools.length ? `<button type="button" class="h-pill h-pill-support-toggle ${state.showOtherSchools ? 'open' : ''}" data-toggle-other-schools="1">🛠️ مدارس سایر همکاران (${toPersianDigits(otherSchools.length)}) ${state.showOtherSchools ? '▴' : '▾'}</button>` : ''}
+          </div>
+        </div>${otherDrawerHtml}`
       : '';
 
     const classesRowHtml = `
@@ -1913,6 +1946,12 @@
   }
 
   els.teacherClassTabs.addEventListener('click', (e) => {
+    const toggleOther = e.target.closest('[data-toggle-other-schools]');
+    if (toggleOther) {
+      state.showOtherSchools = !state.showOtherSchools;
+      renderAll();
+      return;
+    }
     const pill = e.target.closest('[data-session-id]');
     if (!pill || !pill.dataset.sessionId) return;
     state.selectedSessionId = Number(pill.dataset.sessionId);
@@ -1925,10 +1964,13 @@
       document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
       btn.classList.add('active');
       const target = btn.dataset.tab;
-      ['monitor', 'questions', 'lesson', 'students', 'logins'].forEach((t) => {
+      ['monitor', 'questions', 'lesson', 'students', 'materials', 'logins'].forEach((t) => {
         const panel = document.getElementById(`tab-${t}`);
         if (panel) panel.classList.toggle('hidden', t !== target);
       });
+      if (target === 'materials' && typeof window.__madarLoadSchoolMaterials === 'function') {
+        window.__madarLoadSchoolMaterials();
+      }
       if (target === 'logins') {
         loadTeacherActivity();
       }

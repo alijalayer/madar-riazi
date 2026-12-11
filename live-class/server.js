@@ -7,8 +7,103 @@ const crypto = require('node:crypto');
 
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 3567);
-const ROOM_NAME = process.env.ROOM_NAME || 'bahonar-voice-test';
-const TEACHER_PASSCODE = process.env.TEACHER_PASSCODE || 'demo-teacher-passcode';
+const TEACHER_PASSCODE = String(process.env.TEACHER_PASSCODE || 'demo-teacher-passcode');
+const LIVEKIT_API_KEY = process.env.LIVEKIT_API_KEY || 'devkey';
+const LIVEKIT_API_SECRET = process.env.LIVEKIT_API_SECRET || 'secret';
+const VOICE_INTERNAL_SECRET = process.env.VOICE_INTERNAL_SECRET
+  ? String(process.env.VOICE_INTERNAL_SECRET)
+  : crypto.createHmac('sha256', TEACHER_PASSCODE).update('madar-voice-bridge-v1').digest('hex');
+
+function normalizeWsUrl(rawUrl) {
+  const cleaned = String(rawUrl || '').trim();
+  if (!cleaned) return 'ws://127.0.0.1:7880';
+  return cleaned.replace(/\/rtc\/?$/i, '').replace(/\/+$/, '');
+}
+
+function deriveHttpUrl(rawUrl) {
+  if (process.env.LIVEKIT_HTTP_URL) {
+    return String(process.env.LIVEKIT_HTTP_URL).trim().replace(/\/rtc\/?$/i, '').replace(/\/+$/, '');
+  }
+  const base = normalizeWsUrl(rawUrl);
+  if (base.startsWith('wss://')) return 'https://' + base.slice(6);
+  if (base.startsWith('ws://')) return 'http://' + base.slice(5);
+  if (base.startsWith('http://') || base.startsWith('https://')) return base;
+  return 'http://127.0.0.1:7880';
+}
+
+const RAW_LIVEKIT_URL = process.env.LIVEKIT_WS_URL || process.env.LIVEKIT_URL || 'ws://127.0.0.1:7880';
+const LIVEKIT_WS_URL = normalizeWsUrl(RAW_LIVEKIT_URL);
+const LIVEKIT_HTTP_URL = deriveHttpUrl(RAW_LIVEKIT_URL);
+
+const PUBLIC_DIR = path.join(__dirname, 'public');
+const UPLOADS_DIR = path.join(__dirname, 'uploads');
+try { fs.mkdirSync(UPLOADS_DIR, { recursive: true }); } catch {}
+
+const MAX_BODY_BYTES = 512 * 1024;
+const MAX_UPLOAD_BYTES = 40 * 1024 * 1024;
+const STALE_PARTICIPANT_MS = 25 * 1000;
+const LK_JOIN_GRACE_MS = 12 * 1000;
+const LK_SYNC_INTERVAL_MS = 4 * 1000;
+
+const MIME_TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.gif': 'image/gif',
+  '.pdf': 'application/pdf',
+  '.webm': 'video/webm',
+  '.mp4': 'video/mp4',
+  '.mp3': 'audio/mpeg',
+  '.doc': 'application/msword',
+  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  '.ppt': 'application/vnd.ms-powerpoint',
+  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.zip': 'application/zip',
+  '.ico': 'image/x-icon',
+  '.woff2': 'font/woff2',
+};
+
+// Per-room isolated state map
+const rooms = new Map();
+
+// Simple in-memory rate limiter for /api/join failures
+const joinFailures = new Map();
+function getClientIp(req) {
+  const xff = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  const realIp = String(req.headers['x-real-ip'] || '').trim();
+  return xff || realIp || String(req.socket?.remoteAddress || 'unknown');
+}
+function checkJoinRateLimit(ip) {
+  const rec = joinFailures.get(ip);
+  if (!rec) return { blocked: false };
+  if (Date.now() > rec.resetAt) {
+    joinFailures.delete(ip);
+    return { blocked: false };
+  }
+  if (rec.count >= 15) {
+    const mins = Math.max(1, Math.ceil((rec.resetAt - Date.now()) / 60000));
+    return { blocked: true, mins };
+  }
+  return { blocked: false };
+}
+function recordJoinFailure(ip) {
+  const now = Date.now();
+  const rec = joinFailures.get(ip);
+  if (!rec || now > rec.resetAt) {
+    joinFailures.set(ip, { count: 1, resetAt: now + 10 * 60 * 1000 });
+  } else {
+    rec.count += 1;
+  }
+}
+function clearJoinFailures(ip) {
+  joinFailures.delete(ip);
+}
 
 function toAsciiDigits(str) {
   return String(str ?? '')
@@ -35,89 +130,132 @@ function getPersianHttpError(status) {
   }
 }
 
-function isValidTeacherCredential(raw) {
-  const s = String(raw || '').trim();
-  return s.length > 0 && safeEqualText(s, TEACHER_PASSCODE);
-}
-const LIVEKIT_API_KEY = process.env.LIVEKIT_API_KEY || 'devkey';
-const LIVEKIT_API_SECRET = process.env.LIVEKIT_API_SECRET || 'secret';
-
-function normalizeWsUrl(rawUrl) {
-  const cleaned = String(rawUrl || '').trim();
-  if (!cleaned) return 'ws://127.0.0.1:7880';
-  // livekit-client v2 automatically appends /rtc (and /rtc/v1 or /rtc/validate).
-  return cleaned.replace(/\/rtc\/?$/i, '').replace(/\/+$/, '');
+function sanitizeRoomId(raw) {
+  const cleaned = String(raw || '').trim().toLowerCase().replace(/[^a-z0-9_-]/g, '');
+  if (!cleaned || cleaned.length < 3 || cleaned.length > 80) return '';
+  return cleaned;
 }
 
-function deriveHttpUrl(rawUrl) {
-  if (process.env.LIVEKIT_HTTP_URL) {
-    return String(process.env.LIVEKIT_HTTP_URL).trim().replace(/\/rtc\/?$/i, '').replace(/\/+$/, '');
+function getOrCreateRoom(roomId, meta = {}) {
+  const safeId = sanitizeRoomId(roomId);
+  if (!safeId) throw new Error('Invalid roomId');
+  let room = rooms.get(safeId);
+  if (!room) {
+    room = {
+      roomId: safeId,
+      title: meta.title || safeId,
+      schoolSlug: meta.schoolSlug || '',
+      schoolName: meta.schoolName || '',
+      classCode: meta.classCode || '',
+      sessionEpoch: 1,
+      participants: new Map(),
+      kickedUsers: new Set(),
+      kickedIdentities: new Set(),
+      roomControl: {
+        status: 'open', // 'open' | 'locked' | 'ended'
+        chatLocked: false,
+        chatMessages: [],
+        activePoll: null,
+        isRecording: false,
+        sharedFiles: [],
+        stageFileId: null,
+      },
+      whiteboardState: {
+        pages: [{ id: 1, bg: 'grid', strokes: [] }],
+        currentPage: 0,
+        allowStudentDraw: false,
+        version: 1,
+      },
+      lastLkSyncAt: 0,
+      createdAt: Date.now(),
+      lastActivityAt: Date.now(),
+    };
+    rooms.set(safeId, room);
+  } else if (meta.title && room.title === safeId) {
+    room.title = meta.title;
   }
-  const base = normalizeWsUrl(rawUrl);
-  if (base.startsWith('wss://')) return 'https://' + base.slice(6);
-  if (base.startsWith('ws://')) return 'http://' + base.slice(5);
-  if (base.startsWith('http://') || base.startsWith('https://')) return base;
-  return 'http://127.0.0.1:7880';
+  return room;
 }
 
-const RAW_LIVEKIT_URL = process.env.LIVEKIT_WS_URL || process.env.LIVEKIT_URL || 'ws://127.0.0.1:7880';
-const LIVEKIT_WS_URL = normalizeWsUrl(RAW_LIVEKIT_URL);
-const LIVEKIT_HTTP_URL = deriveHttpUrl(RAW_LIVEKIT_URL);
+function getRoomUploadDir(roomId) {
+  const safeId = sanitizeRoomId(roomId);
+  const dir = path.join(UPLOADS_DIR, safeId);
+  try { fs.mkdirSync(dir, { recursive: true }); } catch {}
+  return dir;
+}
 
-const PUBLIC_DIR = path.join(__dirname, 'public');
-const MAX_BODY_BYTES = 512 * 1024;
-const STALE_PARTICIPANT_MS = 90 * 1000;
+function isValidInternalSecret(req) {
+  const remoteIp = String(req.socket?.remoteAddress || '');
+  const isLocal = remoteIp === '127.0.0.1' || remoteIp === '::1' || remoteIp === '::ffff:127.0.0.1';
+  if (!isLocal) return false;
+  const provided = String(req.headers['x-internal-secret'] || '').trim();
+  if (!provided || provided.length !== VOICE_INTERNAL_SECRET.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(VOICE_INTERNAL_SECRET, 'utf8'));
+}
 
-// In-memory live whiteboard state (multi-page, synced for late joiners + real-time via LiveKit DataChannel)
-const whiteboardState = {
-  pages: [{ id: 1, bg: 'grid', strokes: [] }],
-  currentPage: 0,
-  allowStudentDraw: false,
-  version: 1,
-};
+async function consumePortalLiveSso(ssoToken) {
+  const t = String(ssoToken || '').trim();
+  if (!t) return null;
+  try {
+    const r = await fetch('http://127.0.0.1:3456/api/internal/consume-live-sso', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Secret': VOICE_INTERNAL_SECRET,
+      },
+      body: JSON.stringify({ ssoToken: t }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!r.ok) return null;
+    const d = await r.json().catch(() => null);
+    return d && d.ok && d.teacher ? d.teacher : null;
+  } catch {
+    return null;
+  }
+}
 
-// Adobe Connect-style live classroom control state
-const UPLOADS_DIR = path.join(__dirname, 'uploads');
-try { fs.mkdirSync(UPLOADS_DIR, { recursive: true }); } catch {}
-const MAX_UPLOAD_BYTES = 40 * 1024 * 1024; // 40MB for class recordings & slides
+async function consumePortalStudentSso(token) {
+  const t = String(token || '').trim();
+  if (!t) return null;
+  try {
+    const r = await fetch('http://127.0.0.1:3456/api/internal/consume-student-live-sso', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Secret': VOICE_INTERNAL_SECRET,
+      },
+      body: JSON.stringify({ studentSso: t }),
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!r.ok) return null;
+    const d = await r.json().catch(() => null);
+    return d && d.ok && d.student ? d.student : null;
+  } catch {
+    return null;
+  }
+}
 
-const roomControl = {
-  status: 'open', // 'open' | 'locked' | 'ended'
-  chatLocked: false,
-  chatMessages: [],
-  activePoll: null,
-  kickedIdentities: new Set(),
-  isRecording: false,
-  sharedFiles: [],
-  stageFileId: null,
-};
-
-const MIME_TYPES = {
-  '.html': 'text/html; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
-  '.svg': 'image/svg+xml',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.webp': 'image/webp',
-  '.gif': 'image/gif',
-  '.pdf': 'application/pdf',
-  '.webm': 'video/webm',
-  '.mp4': 'video/mp4',
-  '.mp3': 'audio/mpeg',
-  '.doc': 'application/msword',
-  '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  '.ppt': 'application/vnd.ms-powerpoint',
-  '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-  '.zip': 'application/zip',
-  '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2',
-};
-
-// In-memory room state (isolated prototype)
-const participants = new Map();
+async function verifyPortalTeacher(code, passcode, clientIp) {
+  const c = String(code || '').trim();
+  const p = String(passcode || '').trim();
+  if (!c || !p) return null;
+  try {
+    const r = await fetch('http://127.0.0.1:3456/api/internal/verify-teacher-live', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Internal-Secret': VOICE_INTERNAL_SECRET,
+      },
+      body: JSON.stringify({ national_id: c, password: p, client_ip: clientIp }),
+      signal: AbortSignal.timeout(4000),
+    });
+    const d = await r.json().catch(() => null);
+    if (!r.ok) return { error: d?.error || 'کد ملی یا رمز عبور معلم نادرست است.', status: r.status };
+    return d && d.ok && d.teacher ? { teacher: d.teacher, rooms: d.rooms || [] } : null;
+  } catch {
+    return null;
+  }
+}
 
 function base64UrlEncode(input) {
   const buf = Buffer.isBuffer(input) ? input : Buffer.from(String(input), 'utf8');
@@ -156,6 +294,7 @@ function verifyHs256Jwt(token, secret) {
 }
 
 function createLiveKitToken({
+  roomId,
   identity,
   name,
   metadata = '',
@@ -175,7 +314,7 @@ function createLiveKitToken({
     jti: `${identity}-${crypto.randomBytes(4).toString('hex')}`,
     video: {
       roomJoin: true,
-      room: ROOM_NAME,
+      room: roomId,
       canPublish: Boolean(canPublish),
       canSubscribe: Boolean(canSubscribe),
       canPublishData: Boolean(canPublishData),
@@ -188,26 +327,29 @@ function createLiveKitToken({
   return signHs256Jwt(payload, LIVEKIT_API_SECRET);
 }
 
-function createServiceAdminToken() {
+function createServiceAdminToken(roomId = '') {
   const now = Math.floor(Date.now() / 1000);
+  const video = {
+    roomAdmin: true,
+    roomCreate: true,
+    roomList: true,
+  };
+  if (roomId) video.room = roomId;
   return signHs256Jwt(
     {
       iss: LIVEKIT_API_KEY,
       sub: 'voice-class-server',
       nbf: now - 10,
       exp: now + 120,
-      video: {
-        roomAdmin: true,
-        room: ROOM_NAME,
-      },
+      video,
     },
     LIVEKIT_API_SECRET
   );
 }
 
-async function callLiveKitTwirp(method, body) {
+async function callLiveKitTwirp(method, body, roomId = '') {
   const url = `${LIVEKIT_HTTP_URL}/twirp/livekit.RoomService/${method}`;
-  const token = createServiceAdminToken();
+  const token = createServiceAdminToken(roomId);
   const res = await fetch(url, {
     method: 'POST',
     headers: {
@@ -234,35 +376,68 @@ async function callLiveKitTwirp(method, body) {
   return json;
 }
 
-function safeEqualText(a, b) {
-  const ha = crypto.createHash('sha256').update(String(a || '')).digest();
-  const hb = crypto.createHash('sha256').update(String(b || '')).digest();
-  return crypto.timingSafeEqual(ha, hb);
-}
-
-function makeParticipantIdentity(role, displayName) {
+function makeParticipantIdentity(role, userId) {
   const prefix = role === 'teacher' ? 'teacher' : 'student';
-  const asciiSlug = String(displayName || '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
-    .slice(0, 14);
   const rand = crypto.randomBytes(4).toString('hex');
-  return asciiSlug ? `${prefix}-${asciiSlug}-${rand}` : `${prefix}-${rand}`;
+  return `${prefix}-${userId}-${rand}`;
 }
 
-function pruneStaleParticipants() {
+function pruneStaleParticipants(room) {
   const cutoff = Date.now() - STALE_PARTICIPANT_MS;
-  for (const [identity, p] of participants.entries()) {
+  for (const [identity, p] of room.participants.entries()) {
     if (p.lastSeenAt < cutoff) {
-      participants.delete(identity);
+      room.participants.delete(identity);
     }
   }
 }
 
-function getRoomStateSnapshot(forIdentity = '') {
-  pruneStaleParticipants();
-  const list = Array.from(participants.values())
+async function reconcileRoomWithLiveKit(room, force = false) {
+  pruneStaleParticipants(room);
+  const now = Date.now();
+  if (!force && now - room.lastLkSyncAt < LK_SYNC_INTERVAL_MS) return;
+  room.lastLkSyncAt = now;
+  try {
+    const listed = await callLiveKitTwirp('ListParticipants', { room: room.roomId }, room.roomId);
+    const remoteList = Array.isArray(listed.participants) ? listed.participants : [];
+    const remoteIds = new Set(remoteList.map((rp) => rp.identity));
+
+    // Remove participants from memory if they completed join grace period and are no longer in LiveKit
+    for (const [identity, p] of room.participants.entries()) {
+      if (now - p.joinedAt > LK_JOIN_GRACE_MS && !remoteIds.has(identity)) {
+        room.participants.delete(identity);
+      }
+    }
+
+    // Evict unknown/stale LiveKit participants not tracked in our room session
+    for (const rp of remoteList) {
+      if (!room.participants.has(rp.identity)) {
+        callLiveKitTwirp('RemoveParticipant', { room: room.roomId, identity: rp.identity }, room.roomId).catch(() => {});
+      }
+    }
+  } catch (err) {
+    // If LiveKit says room does not exist (not_found / 404), prune participants past join grace
+    if (err && (err.status === 404 || err.code === 'not_found')) {
+      for (const [identity, p] of room.participants.entries()) {
+        if (now - p.joinedAt > LK_JOIN_GRACE_MS) {
+          room.participants.delete(identity);
+        }
+      }
+    }
+  }
+}
+
+function getRoomStateSnapshot(room, forIdentity = '') {
+  pruneStaleParticipants(room);
+  // Deduplicate by userKey (keep newest joinedAt) as defense-in-depth
+  const byUser = new Map();
+  for (const p of room.participants.values()) {
+    const key = p.userKey || p.identity;
+    const prev = byUser.get(key);
+    if (!prev || p.joinedAt >= prev.joinedAt) {
+      byUser.set(key, p);
+    }
+  }
+  const list = Array.from(byUser.values())
     .map((p) => ({
       identity: p.identity,
       name: p.name,
@@ -287,8 +462,8 @@ function getRoomStateSnapshot(forIdentity = '') {
   const speakingStudents = list.filter((p) => p.role !== 'teacher' && p.canPublish).length;
 
   let pollSnapshot = null;
-  if (roomControl.activePoll) {
-    const p = roomControl.activePoll;
+  if (room.roomControl.activePoll) {
+    const p = room.roomControl.activePoll;
     let totalVotes = 0;
     let myVote = -1;
     const opts = p.options.map((o, idx) => {
@@ -308,15 +483,17 @@ function getRoomStateSnapshot(forIdentity = '') {
 
   return {
     ok: true,
-    roomName: ROOM_NAME,
-    roomStatus: roomControl.status,
-    chatLocked: roomControl.chatLocked,
-    chatMessages: roomControl.chatMessages.slice(-60),
+    roomId: room.roomId,
+    roomName: room.roomId,
+    roomTitle: room.title,
+    roomStatus: room.roomControl.status,
+    chatLocked: room.roomControl.chatLocked,
+    chatMessages: room.roomControl.chatMessages.slice(-60),
     activePoll: pollSnapshot,
-    isRecording: Boolean(roomControl.isRecording),
-    sharedFiles: roomControl.sharedFiles.slice(-50),
-    stageFileId: roomControl.stageFileId,
-    kicked: Boolean(forIdentity && roomControl.kickedIdentities.has(forIdentity)),
+    isRecording: Boolean(room.roomControl.isRecording),
+    sharedFiles: room.roomControl.sharedFiles.slice(-50),
+    stageFileId: room.roomControl.stageFileId,
+    kicked: Boolean(forIdentity && room.kickedIdentities.has(forIdentity)),
     participants: list,
     handQueue,
     teacherPresent: teachers > 0,
@@ -330,15 +507,46 @@ function getRoomStateSnapshot(forIdentity = '') {
   };
 }
 
-function sendJson(res, statusCode, payload) {
+function sendJson(res, statusCode, payload, extraHeaders = {}) {
   const body = JSON.stringify(payload);
   res.writeHead(statusCode, {
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store, no-cache, must-revalidate',
-    'Access-Control-Allow-Origin': '*',
+    'X-Content-Type-Options': 'nosniff',
     'Content-Length': Buffer.byteLength(body),
+    ...extraHeaders,
   });
   res.end(body);
+}
+
+function parseCookies(req) {
+  const out = {};
+  const raw = String(req.headers.cookie || '');
+  for (const part of raw.split(';')) {
+    const idx = part.indexOf('=');
+    if (idx <= 0) continue;
+    const k = part.slice(0, idx).trim();
+    const v = part.slice(idx + 1).trim();
+    try {
+      out[k] = decodeURIComponent(v);
+    } catch {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+function buildSessionCookie(req, token, maxAgeSec = 6 * 3600) {
+  const isHttps = String(req.headers['x-forwarded-proto'] || '').toLowerCase() === 'https' || Boolean(req.socket?.encrypted);
+  const parts = [
+    `vc_session=${encodeURIComponent(token)}`,
+    'Path=/',
+    `Max-Age=${maxAgeSec}`,
+    'SameSite=Lax',
+    'HttpOnly',
+  ];
+  if (isHttps) parts.push('Secure');
+  return parts.join('; ');
 }
 
 function readJsonBody(req) {
@@ -384,64 +592,106 @@ function readJsonBody(req) {
   });
 }
 
-function isTeacherAuthorized(req, body) {
+function extractSessionToken(req, urlObj = null, bodyToken = '') {
   const authHeader = String(req.headers.authorization || '');
   if (authHeader.startsWith('Bearer ')) {
-    const token = authHeader.slice(7).trim();
-    const verified = verifyHs256Jwt(token, LIVEKIT_API_SECRET);
-    if (verified && verified.role === 'teacher') {
-      return true;
-    }
+    return authHeader.slice(7).trim();
   }
-  const headerPasscode = req.headers['x-teacher-passcode'];
-  const bodyPasscode = body && (body.passcode || body.national_id);
-  const candidate = typeof headerPasscode === 'string' && headerPasscode.trim() ? headerPasscode : bodyPasscode;
-  if (typeof candidate === 'string' && candidate.trim().length > 0 && isValidTeacherCredential(candidate)) {
-    return true;
+  if (bodyToken && typeof bodyToken === 'string') {
+    return bodyToken.trim();
   }
-  return false;
+  if (urlObj) {
+    const qt = urlObj.searchParams.get('t');
+    if (qt) return String(qt).trim();
+  }
+  const cookies = parseCookies(req);
+  if (cookies.vc_session) return cookies.vc_session.trim();
+  return '';
 }
 
-function isTeacherLiveKitParticipant(p) {
+function authenticateRoomSession(req, res, { urlObj = null, bodyToken = '', requireTeacher = false, allowKickedState = false } = {}) {
+  const token = extractSessionToken(req, urlObj, bodyToken);
+  if (!token) {
+    sendJson(res, 401, { ok: false, error: 'نشست شما معتبر نیست؛ لطفاً وارد کلاس شوید.' });
+    return null;
+  }
+  const claims = verifyHs256Jwt(token, LIVEKIT_API_SECRET);
+  if (!claims || claims.typ !== 'vc_session' || !claims.roomId || !claims.identity) {
+    sendJson(res, 401, { ok: false, error: 'نشست شما منقضی شده یا نامعتبر است؛ لطفاً دوباره وارد شوید.' });
+    return null;
+  }
+  const room = rooms.get(claims.roomId);
+  if (!room || claims.sessionEpoch !== room.sessionEpoch) {
+    sendJson(res, 401, { ok: false, error: 'کلاس به پایان رسیده یا نشست منقضی شده است.' });
+    return null;
+  }
+  if (requireTeacher && claims.role !== 'teacher') {
+    sendJson(res, 403, { ok: false, error: 'دسترسی معلم تایید نشد.' });
+    return null;
+  }
+  if (claims.role !== 'teacher') {
+    const isKicked = room.kickedUsers.has(claims.userKey) || room.kickedIdentities.has(claims.identity);
+    if (isKicked) {
+      if (allowKickedState) {
+        return { claims, room, kicked: true };
+      }
+      sendJson(res, 403, { ok: false, error: 'شما توسط معلم از کلاس خارج شده‌اید.' });
+      return null;
+    }
+    if (!room.participants.has(claims.identity) && !allowKickedState) {
+      sendJson(res, 401, { ok: false, error: 'حضور شما در اتاق فعال نیست؛ لطفاً دوباره وارد شوید.' });
+      return null;
+    }
+  }
+  return { claims, room, kicked: false };
+}
+
+function isTeacherLiveKitParticipant(room, p) {
   if (!p) return false;
   if (String(p.identity || '').startsWith('teacher-')) return true;
   if (p.metadata) {
     try {
       const meta = JSON.parse(p.metadata);
       if (meta && meta.role === 'teacher') return true;
-    } catch {
-      // ignore invalid metadata
-    }
+    } catch {}
   }
-  const local = participants.get(p.identity);
+  const local = room.participants.get(p.identity);
   return Boolean(local && local.role === 'teacher');
 }
 
-async function syncParticipantPermissionWithLiveKit(targetIdentity, canPublish) {
+async function syncParticipantPermissionWithLiveKit(room, targetIdentity, canPublish) {
   try {
-    await callLiveKitTwirp('UpdateParticipant', {
-      room: ROOM_NAME,
-      identity: targetIdentity,
-      permission: {
-        canSubscribe: true,
-        canPublish: Boolean(canPublish),
-        canPublishData: true,
+    await callLiveKitTwirp(
+      'UpdateParticipant',
+      {
+        room: room.roomId,
+        identity: targetIdentity,
+        permission: {
+          canSubscribe: true,
+          canPublish: Boolean(canPublish),
+          canPublishData: true,
+        },
       },
-    });
+      room.roomId
+    );
 
     if (!canPublish) {
-      const listed = await callLiveKitTwirp('ListParticipants', { room: ROOM_NAME });
+      const listed = await callLiveKitTwirp('ListParticipants', { room: room.roomId }, room.roomId);
       const target = (listed.participants || []).find((p) => p.identity === targetIdentity);
       if (target && Array.isArray(target.tracks)) {
         for (const tr of target.tracks) {
           const isAudio = tr.type === 'AUDIO' || tr.type === 0;
           if (isAudio && tr.sid && !tr.muted) {
-            await callLiveKitTwirp('MutePublishedTrack', {
-              room: ROOM_NAME,
-              identity: targetIdentity,
-              trackSid: tr.sid,
-              muted: true,
-            });
+            await callLiveKitTwirp(
+              'MutePublishedTrack',
+              {
+                room: room.roomId,
+                identity: targetIdentity,
+                trackSid: tr.sid,
+                muted: true,
+              },
+              room.roomId
+            );
           }
         }
       }
@@ -456,27 +706,144 @@ async function syncParticipantPermissionWithLiveKit(targetIdentity, canPublish) 
   }
 }
 
+async function evictExistingUserFromRoom(room, userKey, exceptIdentity = '') {
+  const oldIds = [];
+  for (const [id, p] of room.participants.entries()) {
+    if (p.userKey === userKey && id !== exceptIdentity) {
+      room.participants.delete(id);
+      oldIds.push(id);
+    }
+  }
+  // Also check LiveKit for any lingering session with the same user prefix
+  if (oldIds.length > 0) {
+    await Promise.allSettled(
+      oldIds.map((id) =>
+        callLiveKitTwirp('RemoveParticipant', { room: room.roomId, identity: id }, room.roomId)
+      )
+    );
+  }
+}
+
 async function handleApi(req, res, urlObj) {
   const pathname = urlObj.pathname;
 
   if (req.method === 'GET' && pathname === '/api/health') {
     return sendJson(res, 200, {
       ok: true,
-      roomName: ROOM_NAME,
       wsUrl: LIVEKIT_WS_URL,
+      activeRooms: rooms.size,
       uptimeSec: Math.floor(process.uptime()),
     });
   }
 
-  if (req.method === 'GET' && pathname === '/api/state') {
-    const identity = String(urlObj.searchParams.get('identity') || '').trim();
-    if (identity && participants.has(identity)) {
-      participants.get(identity).lastSeenAt = Date.now();
+  // Loopback-only internal room status for class-exercise-portal (supports exact roomId or class prefix)
+  if (req.method === 'GET' && pathname === '/api/internal/room-status') {
+    if (!isValidInternalSecret(req)) {
+      return sendJson(res, 403, { ok: false, error: 'Forbidden' });
     }
-    return sendJson(res, 200, getRoomStateSnapshot(identity));
+    const prefix = sanitizeRoomId(urlObj.searchParams.get('prefix'));
+    const roomId = sanitizeRoomId(urlObj.searchParams.get('roomId'));
+    if (!roomId && !prefix) {
+      return sendJson(res, 400, { ok: false, error: 'Invalid roomId or prefix' });
+    }
+
+    if (prefix) {
+      let bestRoom = null;
+      let bestSnap = null;
+      for (const candidate of rooms.values()) {
+        if (!candidate.roomId.startsWith(prefix)) continue;
+        await reconcileRoomWithLiveKit(candidate, false);
+        const snap = getRoomStateSnapshot(candidate);
+        if (!snap.teacherPresent || snap.roomStatus === 'ended') continue;
+        if (!bestRoom) {
+          bestRoom = candidate;
+          bestSnap = snap;
+        } else {
+          const candOpen = snap.roomStatus === 'open' ? 1 : 0;
+          const bestOpen = bestSnap.roomStatus === 'open' ? 1 : 0;
+          if (candOpen > bestOpen || (candOpen === bestOpen && candidate.lastActivityAt > bestRoom.lastActivityAt)) {
+            bestRoom = candidate;
+            bestSnap = snap;
+          }
+        }
+      }
+      if (!bestRoom || !bestSnap) {
+        return sendJson(res, 200, {
+          ok: true,
+          active: false,
+          roomId: '',
+          teacherPresent: false,
+          roomStatus: 'ended',
+          counts: { total: 0, teachers: 0, students: 0, raisedHands: 0, speakingStudents: 0 },
+        });
+      }
+      return sendJson(res, 200, {
+        ok: true,
+        active: bestSnap.teacherPresent && bestSnap.roomStatus === 'open',
+        roomId: bestRoom.roomId,
+        roomTitle: bestRoom.title,
+        teacherPresent: bestSnap.teacherPresent,
+        roomStatus: bestSnap.roomStatus,
+        counts: bestSnap.counts,
+      });
+    }
+
+    const room = rooms.get(roomId);
+    if (!room) {
+      return sendJson(res, 200, {
+        ok: true,
+        active: false,
+        roomId,
+        teacherPresent: false,
+        roomStatus: 'ended',
+        counts: { total: 0, teachers: 0, students: 0, raisedHands: 0, speakingStudents: 0 },
+      });
+    }
+    await reconcileRoomWithLiveKit(room, false);
+    const snap = getRoomStateSnapshot(room);
+    return sendJson(res, 200, {
+      ok: true,
+      active: snap.teacherPresent && snap.roomStatus === 'open',
+      roomId: room.roomId,
+      roomTitle: room.title,
+      teacherPresent: snap.teacherPresent,
+      roomStatus: snap.roomStatus,
+      counts: snap.counts,
+    });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/state') {
+    const auth = authenticateRoomSession(req, res, { allowKickedState: true });
+    if (!auth) return;
+    const { claims, room, kicked } = auth;
+    if (kicked) {
+      return sendJson(res, 200, {
+        ok: true,
+        roomId: room.roomId,
+        roomTitle: room.title,
+        roomStatus: room.roomControl.status,
+        kicked: true,
+        participants: [],
+        handQueue: [],
+        counts: { total: 0, teachers: 0, students: 0, raisedHands: 0, speakingStudents: 0 },
+      });
+    }
+    const p = room.participants.get(claims.identity);
+    if (p) p.lastSeenAt = Date.now();
+    await reconcileRoomWithLiveKit(room, false);
+    return sendJson(res, 200, getRoomStateSnapshot(room, claims.identity));
   }
 
   if (req.method === 'POST' && pathname === '/api/join') {
+    const clientIp = getClientIp(req);
+    const rl = checkJoinRateLimit(clientIp);
+    if (rl.blocked) {
+      return sendJson(res, 429, {
+        ok: false,
+        error: `تعداد تلاش‌های ناموفق بیش از حد مجاز است. لطفاً ${rl.mins} دقیقه دیگر دوباره تلاش کنید.`,
+      });
+    }
+
     const body = await readJsonBody(req);
     const role = body.role === 'teacher' ? 'teacher' : body.role === 'student' ? 'student' : null;
     if (!role) {
@@ -484,149 +851,422 @@ async function handleApi(req, res, urlObj) {
     }
 
     const rawName = String(body.name || '').trim().replace(/\s+/g, ' ').slice(0, 48);
+
     if (role === 'teacher') {
+      const ssoToken = String(body.ssoToken || '').trim();
+      const teacherCode = toAsciiDigits(String(body.code || body.national_id || '').trim());
       const passcode = String(body.passcode || '');
-      if (!isValidTeacherCredential(passcode)) {
-        return sendJson(res, 403, { ok: false, error: 'رمز ورود معلم نادرست است.' });
+
+      let verifiedTeacher = null;
+      let targetRoomMeta = null;
+
+      if (ssoToken) {
+        verifiedTeacher = await consumePortalLiveSso(ssoToken);
+        if (!verifiedTeacher || !verifiedTeacher.roomId) {
+          recordJoinFailure(clientIp);
+          return sendJson(res, 401, {
+            ok: false,
+            error: 'لینک ورود سریع معلم منقضی شده یا نامعتبر است؛ لطفاً دوباره از پنل معلم وارد شوید.',
+          });
+        }
+        targetRoomMeta = {
+          roomId: verifiedTeacher.roomId,
+          title: verifiedTeacher.roomTitle || verifiedTeacher.roomId,
+          schoolSlug: verifiedTeacher.schoolSlug || '',
+          schoolName: verifiedTeacher.schoolName || '',
+          classCode: verifiedTeacher.classCode || '',
+        };
+      } else {
+        if (!teacherCode || !passcode) {
+          return sendJson(res, 400, { ok: false, error: 'لطفاً کد ملی ۱۰ رقمی و رمز عبور معلم را وارد کنید.' });
+        }
+        const verifiedRes = await verifyPortalTeacher(teacherCode, passcode, clientIp);
+        if (!verifiedRes || verifiedRes.error) {
+          recordJoinFailure(clientIp);
+          return sendJson(res, verifiedRes?.status === 429 ? 429 : 403, {
+            ok: false,
+            error: verifiedRes?.error || 'کد ملی یا رمز عبور معلم نادرست است.',
+          });
+        }
+        verifiedTeacher = verifiedRes.teacher;
+        const allowedRooms = Array.isArray(verifiedRes.rooms) ? verifiedRes.rooms : [];
+        const requestedRoomId = sanitizeRoomId(body.roomId || '');
+        if (requestedRoomId) {
+          targetRoomMeta = allowedRooms.find((rm) => rm.roomId === requestedRoomId) || null;
+          if (!targetRoomMeta) {
+            return sendJson(res, 403, { ok: false, error: 'شما مجاز به ورود به این کلاس نیستید.' });
+          }
+        } else if (allowedRooms.length === 1) {
+          targetRoomMeta = allowedRooms[0];
+        } else if (allowedRooms.length > 1) {
+          return sendJson(res, 409, {
+            ok: false,
+            needRoomSelection: true,
+            rooms: allowedRooms,
+            error: 'لطفاً مدرسه و کلاس مورد نظر خود را انتخاب کرده و دوباره دکمه ورود را بزنید.',
+          });
+        } else {
+          return sendJson(res, 403, { ok: false, error: 'هیچ کلاسی برای حساب کاربری شما تعریف نشده است.' });
+        }
       }
-      // Teacher joining automatically reopens an ended class
-      if (roomControl.status === 'ended') {
-        roomControl.status = 'open';
-        roomControl.kickedIdentities.clear();
+
+      clearJoinFailures(clientIp);
+      const room = getOrCreateRoom(targetRoomMeta.roomId, {
+        title: targetRoomMeta.roomTitle || targetRoomMeta.title,
+        schoolSlug: targetRoomMeta.schoolSlug,
+        schoolName: targetRoomMeta.schoolName,
+        classCode: targetRoomMeta.classCode,
+      });
+      room.lastActivityAt = Date.now();
+
+      if (room.roomControl.status === 'ended') {
+        room.roomControl.status = 'open';
+        room.kickedUsers.clear();
+        room.kickedIdentities.clear();
       }
-    } else {
-      if (!rawName) {
-        return sendJson(res, 400, { ok: false, error: 'لطفاً نام و نام خانوادگی خود را وارد کنید.' });
-      }
-      if (roomControl.status === 'ended') {
-        return sendJson(res, 403, { ok: false, error: 'کلاس در حال حاضر بسته است. لطفاً منتظر باز شدن کلاس توسط معلم بمانید.' });
-      }
-      if (roomControl.status === 'locked') {
-        return sendJson(res, 403, { ok: false, error: 'ورود به کلاس توسط معلم قفل شده است.' });
-      }
+
+      const displayName = rawName || verifiedTeacher.full_name || 'معلم کلاس';
+      const userKey = `teacher:${verifiedTeacher.id}`;
+      const identity = makeParticipantIdentity('teacher', verifiedTeacher.id);
+      await evictExistingUserFromRoom(room, userKey, identity);
+
+      room.participants.set(identity, {
+        identity,
+        userKey,
+        name: displayName,
+        role: 'teacher',
+        canPublish: true,
+        handRaised: false,
+        handRaisedAt: null,
+        joinedAt: Date.now(),
+        lastSeenAt: Date.now(),
+      });
+
+      const lkToken = createLiveKitToken({
+        roomId: room.roomId,
+        identity,
+        name: displayName,
+        metadata: JSON.stringify({ role: 'teacher', name: displayName, roomId: room.roomId }),
+        canPublish: true,
+        canSubscribe: true,
+        canPublishData: true,
+        roomAdmin: true,
+      });
+
+      const sessionToken = signHs256Jwt(
+        {
+          typ: 'vc_session',
+          role: 'teacher',
+          teacherId: verifiedTeacher.id,
+          userKey,
+          roomId: room.roomId,
+          identity,
+          name: displayName,
+          sessionEpoch: room.sessionEpoch,
+          exp: Math.floor(Date.now() / 1000) + 12 * 3600,
+        },
+        LIVEKIT_API_SECRET
+      );
+
+      return sendJson(
+        res,
+        200,
+        {
+          ok: true,
+          token: lkToken,
+          sessionToken,
+          wsUrl: LIVEKIT_WS_URL,
+          roomId: room.roomId,
+          roomName: room.roomId,
+          roomTitle: room.title,
+          role: 'teacher',
+          identity,
+          name: displayName,
+          canPublish: true,
+        },
+        { 'Set-Cookie': buildSessionCookie(req, sessionToken, 12 * 3600) }
+      );
     }
 
-    const displayName = rawName || 'معلم کلاس';
-    const identity = makeParticipantIdentity(role, displayName);
-    const canPublish = role === 'teacher';
+    // Student join: STRICTLY authenticated via portal single-use studentSso
+    const studentSso = String(body.studentSso || '').trim();
+    if (!studentSso) {
+      return sendJson(res, 401, {
+        ok: false,
+        error: 'ورود دانش‌آموزان فقط از طریق پروفایل رسمی در سامانه مدار ریاضی امکان‌پذیر است.',
+      });
+    }
+    const verifiedStudent = await consumePortalStudentSso(studentSso);
+    if (!verifiedStudent || !verifiedStudent.room_id || !verifiedStudent.account_id) {
+      recordJoinFailure(clientIp);
+      return sendJson(res, 401, {
+        ok: false,
+        error: 'لینک ورود سریع منقضی شده یا نامعتبر است؛ لطفاً دوباره از پروفایل دانش‌آموز وارد شوید.',
+      });
+    }
 
-    participants.set(identity, {
+    const roomId = sanitizeRoomId(verifiedStudent.room_id);
+    const room = roomId ? rooms.get(roomId) : null;
+    if (!room) {
+      return sendJson(res, 403, {
+        ok: false,
+        error: 'در حال حاضر کلاس زنده برای کلاس شما فعال نیست. لطفاً منتظر ورود معلم بمانید.',
+      });
+    }
+
+    await reconcileRoomWithLiveKit(room, true);
+    const activeTeachers = Array.from(room.participants.values()).filter((p) => p.role === 'teacher').length;
+    if (activeTeachers === 0 || room.roomControl.status === 'ended') {
+      return sendJson(res, 403, {
+        ok: false,
+        error: 'در حال حاضر کلاس زنده برای کلاس شما فعال نیست. لطفاً منتظر ورود معلم بمانید.',
+      });
+    }
+    if (room.roomControl.status === 'locked') {
+      return sendJson(res, 403, { ok: false, error: 'ورود به کلاس توسط معلم قفل شده است.' });
+    }
+
+    const userKey = `student:${verifiedStudent.account_id}`;
+    if (room.kickedUsers.has(userKey)) {
+      return sendJson(res, 403, {
+        ok: false,
+        error: 'دسترسی شما به این جلسه توسط معلم مسدود شده است.',
+      });
+    }
+
+    clearJoinFailures(clientIp);
+    room.lastActivityAt = Date.now();
+    const displayName = verifiedStudent.full_name || 'دانش‌آموز';
+    const identity = makeParticipantIdentity('student', verifiedStudent.account_id);
+    await evictExistingUserFromRoom(room, userKey, identity);
+
+    room.participants.set(identity, {
       identity,
+      userKey,
       name: displayName,
-      role,
-      canPublish,
+      role: 'student',
+      canPublish: false,
       handRaised: false,
       handRaisedAt: null,
       joinedAt: Date.now(),
       lastSeenAt: Date.now(),
     });
 
-    const token = createLiveKitToken({
+    const lkToken = createLiveKitToken({
+      roomId: room.roomId,
       identity,
       name: displayName,
-      metadata: JSON.stringify({ role, name: displayName }),
-      canPublish,
+      metadata: JSON.stringify({ role: 'student', name: displayName, roomId: room.roomId }),
+      canPublish: false,
       canSubscribe: true,
       canPublishData: true,
-      roomAdmin: role === 'teacher',
+      roomAdmin: false,
     });
 
-    const response = {
-      ok: true,
-      token,
-      wsUrl: LIVEKIT_WS_URL,
-      roomName: ROOM_NAME,
-      role,
-      identity,
-      name: displayName,
-      canPublish,
-    };
+    const sessionToken = signHs256Jwt(
+      {
+        typ: 'vc_session',
+        role: 'student',
+        accountId: verifiedStudent.account_id,
+        userKey,
+        roomId: room.roomId,
+        identity,
+        name: displayName,
+        sessionEpoch: room.sessionEpoch,
+        exp: Math.floor(Date.now() / 1000) + 6 * 3600,
+      },
+      LIVEKIT_API_SECRET
+    );
 
-    if (role === 'teacher') {
-      response.teacherToken = signHs256Jwt(
-        {
-          role: 'teacher',
-          identity,
-          exp: Math.floor(Date.now() / 1000) + 12 * 3600,
-        },
-        LIVEKIT_API_SECRET
+    return sendJson(
+      res,
+      200,
+      {
+        ok: true,
+        token: lkToken,
+        sessionToken,
+        wsUrl: LIVEKIT_WS_URL,
+        roomId: room.roomId,
+        roomName: room.roomId,
+        roomTitle: room.title,
+        role: 'student',
+        identity,
+        name: displayName,
+        canPublish: false,
+      },
+      { 'Set-Cookie': buildSessionCookie(req, sessionToken, 6 * 3600) }
+    );
+  }
+
+  if (req.method === 'POST' && pathname === '/api/resume') {
+    const token = extractSessionToken(req, urlObj);
+    if (!token) {
+      return sendJson(res, 200, { ok: false });
+    }
+    const claims = verifyHs256Jwt(token, LIVEKIT_API_SECRET);
+    if (!claims || claims.typ !== 'vc_session' || !claims.roomId || !claims.userKey || !claims.role) {
+      return sendJson(res, 200, { ok: false }, { 'Set-Cookie': buildSessionCookie(req, '', 0) });
+    }
+    const room = rooms.get(claims.roomId);
+    if (!room || room.roomControl.status === 'ended' || claims.sessionEpoch !== room.sessionEpoch) {
+      return sendJson(res, 200, { ok: false, ended: true }, { 'Set-Cookie': buildSessionCookie(req, '', 0) });
+    }
+    if (claims.role === 'student' && room.kickedUsers.has(claims.userKey)) {
+      return sendJson(
+        res,
+        403,
+        { ok: false, error: 'دسترسی شما به این جلسه توسط معلم مسدود شده است.' },
+        { 'Set-Cookie': buildSessionCookie(req, '', 0) }
       );
     }
 
-    return sendJson(res, 200, response);
+    const prevParticipant = Array.from(room.participants.values()).find((p) => p.userKey === claims.userKey) || null;
+    const isTeacherRole = claims.role === 'teacher';
+    const userIdNum = isTeacherRole ? (claims.teacherId || 0) : (claims.accountId || 0);
+    const identity = makeParticipantIdentity(isTeacherRole ? 'teacher' : 'student', userIdNum);
+    const displayName = String(claims.name || (isTeacherRole ? 'معلم کلاس' : 'دانش‌آموز')).trim();
+    const canPublish = isTeacherRole ? true : Boolean(prevParticipant?.canPublish);
+    const handRaised = isTeacherRole ? false : Boolean(prevParticipant?.handRaised);
+    const handRaisedAt = handRaised ? (prevParticipant?.handRaisedAt || Date.now()) : null;
+
+    await evictExistingUserFromRoom(room, claims.userKey, identity);
+
+    room.lastActivityAt = Date.now();
+    room.participants.set(identity, {
+      identity,
+      userKey: claims.userKey,
+      name: displayName,
+      role: isTeacherRole ? 'teacher' : 'student',
+      canPublish,
+      handRaised,
+      handRaisedAt,
+      joinedAt: Date.now(),
+      lastSeenAt: Date.now(),
+    });
+
+    const lkToken = createLiveKitToken({
+      roomId: room.roomId,
+      identity,
+      name: displayName,
+      metadata: JSON.stringify({ role: isTeacherRole ? 'teacher' : 'student', name: displayName, roomId: room.roomId }),
+      canPublish,
+      canSubscribe: true,
+      canPublishData: true,
+      roomAdmin: isTeacherRole,
+    });
+
+    const ttlSec = isTeacherRole ? 12 * 3600 : 6 * 3600;
+    const sessionToken = signHs256Jwt(
+      {
+        typ: 'vc_session',
+        role: isTeacherRole ? 'teacher' : 'student',
+        ...(isTeacherRole ? { teacherId: userIdNum } : { accountId: userIdNum }),
+        userKey: claims.userKey,
+        roomId: room.roomId,
+        identity,
+        name: displayName,
+        sessionEpoch: room.sessionEpoch,
+        exp: Math.floor(Date.now() / 1000) + ttlSec,
+      },
+      LIVEKIT_API_SECRET
+    );
+
+    return sendJson(
+      res,
+      200,
+      {
+        ok: true,
+        resumed: true,
+        token: lkToken,
+        sessionToken,
+        wsUrl: LIVEKIT_WS_URL,
+        roomId: room.roomId,
+        roomName: room.roomId,
+        roomTitle: room.title,
+        role: isTeacherRole ? 'teacher' : 'student',
+        identity,
+        name: displayName,
+        canPublish,
+      },
+      { 'Set-Cookie': buildSessionCookie(req, sessionToken, ttlSec) }
+    );
   }
 
   if (req.method === 'POST' && pathname === '/api/hand') {
+    const auth = authenticateRoomSession(req, res);
+    if (!auth) return;
+    const { claims, room } = auth;
     const body = await readJsonBody(req);
-    const identity = String(body.identity || '').trim();
-    if (!identity || !participants.has(identity)) {
+    const p = room.participants.get(claims.identity);
+    if (!p) {
       return sendJson(res, 404, { ok: false, error: 'شرکت‌کننده در اتاق یافت نشد.' });
     }
-    const p = participants.get(identity);
     p.lastSeenAt = Date.now();
     const raised = typeof body.raised === 'boolean' ? body.raised : !p.handRaised;
     p.handRaised = raised;
     p.handRaisedAt = raised ? Date.now() : null;
+    if (p.role === 'student') {
+      p.canPublish = raised;
+      await syncParticipantPermissionWithLiveKit(room, claims.identity, raised);
+    }
     return sendJson(res, 200, {
       ok: true,
-      identity,
+      identity: claims.identity,
       handRaised: p.handRaised,
-      state: getRoomStateSnapshot(),
+      canPublish: Boolean(p.canPublish),
+      state: getRoomStateSnapshot(room, claims.identity),
     });
   }
 
   if (req.method === 'POST' && pathname === '/api/leave') {
-    const body = await readJsonBody(req);
-    const identity = String(body.identity || '').trim();
-    if (identity) {
-      participants.delete(identity);
-    }
-    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot() });
+    const body = await readJsonBody(req).catch(() => ({}));
+    const auth = authenticateRoomSession(req, res, { bodyToken: body.token || '', allowKickedState: true });
+    if (!auth) return;
+    const { claims, room } = auth;
+    room.participants.delete(claims.identity);
+    callLiveKitTwirp('RemoveParticipant', { room: room.roomId, identity: claims.identity }, room.roomId).catch(() => {});
+    return sendJson(res, 200, { ok: true }, { 'Set-Cookie': buildSessionCookie(req, '', 0) });
   }
 
   if (req.method === 'POST' && pathname === '/api/teacher/permission') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
     const body = await readJsonBody(req);
-    if (!isTeacherAuthorized(req, body)) {
-      return sendJson(res, 403, { ok: false, error: 'دسترسی معلم تایید نشد.' });
-    }
     const targetIdentity = String(body.identity || '').trim();
-    if (!targetIdentity) {
-      return sendJson(res, 400, { ok: false, error: 'شناسه شرکت‌کننده ارسال نشده است.' });
+    if (!targetIdentity || !room.participants.has(targetIdentity)) {
+      return sendJson(res, 404, { ok: false, error: 'شرکت‌کننده در این کلاس یافت نشد.' });
     }
-
-    const canPublish = Boolean(
-      typeof body.canPublish === 'boolean' ? body.canPublish : body.allow
-    );
-
-    const existing = participants.get(targetIdentity);
-    if (existing) {
-      existing.canPublish = canPublish;
-      if (canPublish) {
-        existing.handRaised = false;
-        existing.handRaisedAt = null;
-      }
-      existing.lastSeenAt = Date.now();
+    const target = room.participants.get(targetIdentity);
+    if (target.role === 'teacher') {
+      return sendJson(res, 400, { ok: false, error: 'تغییر دسترسی معلم مجاز نیست.' });
     }
+    const canPublish = Boolean(typeof body.canPublish === 'boolean' ? body.canPublish : body.allow);
+    target.canPublish = canPublish;
+    if (canPublish) {
+      target.handRaised = false;
+      target.handRaisedAt = null;
+    }
+    target.lastSeenAt = Date.now();
 
-    const lk = await syncParticipantPermissionWithLiveKit(targetIdentity, canPublish);
+    const lk = await syncParticipantPermissionWithLiveKit(room, targetIdentity, canPublish);
     return sendJson(res, 200, {
       ok: true,
       identity: targetIdentity,
       canPublish,
       livekitSynced: lk.synced,
       livekitWarning: lk.warning,
-      state: getRoomStateSnapshot(),
+      state: getRoomStateSnapshot(room, claims.identity),
     });
   }
 
   if (req.method === 'POST' && pathname === '/api/teacher/mute-all') {
-    const body = await readJsonBody(req);
-    if (!isTeacherAuthorized(req, body)) {
-      return sendJson(res, 403, { ok: false, error: 'دسترسی معلم تایید نشد.' });
-    }
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
 
     const mutedIdentities = new Set();
-    for (const p of participants.values()) {
+    for (const p of room.participants.values()) {
       if (p.role !== 'teacher') {
         if (p.canPublish) mutedIdentities.add(p.identity);
         p.canPublish = false;
@@ -638,38 +1278,50 @@ async function handleApi(req, res, urlObj) {
     let livekitSynced = false;
     let livekitWarning = null;
     try {
-      const listed = await callLiveKitTwirp('ListParticipants', { room: ROOM_NAME });
+      const listed = await callLiveKitTwirp('ListParticipants', { room: room.roomId }, room.roomId);
       livekitSynced = true;
       const remoteList = Array.isArray(listed.participants) ? listed.participants : [];
       for (const rp of remoteList) {
-        if (isTeacherLiveKitParticipant(rp)) continue;
+        if (isTeacherLiveKitParticipant(room, rp)) continue;
         mutedIdentities.add(rp.identity);
-        await callLiveKitTwirp('UpdateParticipant', {
-          room: ROOM_NAME,
-          identity: rp.identity,
-          permission: {
-            canSubscribe: true,
-            canPublish: false,
-            canPublishData: true,
+        await callLiveKitTwirp(
+          'UpdateParticipant',
+          {
+            room: room.roomId,
+            identity: rp.identity,
+            permission: {
+              canSubscribe: true,
+              canPublish: false,
+              canPublishData: true,
+            },
           },
-        });
+          room.roomId
+        );
         if (Array.isArray(rp.tracks)) {
           for (const tr of rp.tracks) {
             const isAudio = tr.type === 'AUDIO' || tr.type === 0;
             if (isAudio && tr.sid && !tr.muted) {
-              await callLiveKitTwirp('MutePublishedTrack', {
-                room: ROOM_NAME,
-                identity: rp.identity,
-                trackSid: tr.sid,
-                muted: true,
-              });
+              await callLiveKitTwirp(
+                'MutePublishedTrack',
+                {
+                  room: room.roomId,
+                  identity: rp.identity,
+                  trackSid: tr.sid,
+                  muted: true,
+                },
+                room.roomId
+              );
             }
           }
         }
       }
     } catch (err) {
-      console.error('LiveKit mute-all error:', err);
-      livekitWarning = 'همگام‌سازی بی‌صدا کردن با سرور صوتی انجام نشد؛ لطفاً دوباره تلاش کنید.';
+      if (err && (err.status === 404 || err.code === 'not_found')) {
+        livekitSynced = true;
+      } else {
+        console.error('LiveKit mute-all error:', err);
+        livekitWarning = 'همگام‌سازی بی‌صدا کردن با سرور صوتی انجام نشد؛ لطفاً دوباره تلاش کنید.';
+      }
     }
 
     return sendJson(res, 200, {
@@ -677,138 +1329,177 @@ async function handleApi(req, res, urlObj) {
       mutedCount: mutedIdentities.size,
       livekitSynced,
       livekitWarning,
-      state: getRoomStateSnapshot(),
+      state: getRoomStateSnapshot(room, claims.identity),
     });
   }
 
-  // --- ADOBE CONNECT HOST ROOM CONTROLS, CHAT & POLLS ---
   if (req.method === 'POST' && pathname === '/api/room/lock') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
     const body = await readJsonBody(req);
-    if (!isTeacherAuthorized(req, body)) return sendJson(res, 403, { ok: false, error: 'فقط معلم مجاز به قفل کردن کلاس است.' });
-    roomControl.status = body.locked ? 'locked' : 'open';
-    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot() });
+    room.roomControl.status = body.locked ? 'locked' : 'open';
+    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
   if (req.method === 'POST' && pathname === '/api/room/end') {
-    const body = await readJsonBody(req);
-    if (!isTeacherAuthorized(req, body)) return sendJson(res, 403, { ok: false, error: 'فقط معلم مجاز به پایان دادن کلاس است.' });
-    roomControl.status = 'ended';
-    roomControl.isRecording = false;
-    roomControl.stageFileId = null;
-    const studentIds = [];
-    for (const [id, p] of participants.entries()) {
-      if (p.role !== 'teacher') studentIds.push(id);
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
+    room.roomControl.status = 'ended';
+    room.roomControl.isRecording = false;
+    room.roomControl.stageFileId = null;
+    room.roomControl.chatMessages = [];
+    room.roomControl.activePoll = null;
+    room.whiteboardState = {
+      pages: [{ id: 1, bg: 'grid', strokes: [] }],
+      currentPage: 0,
+      allowStudentDraw: false,
+      version: (room.whiteboardState?.version || 1) + 1,
+    };
+    room.sessionEpoch += 1;
+
+    const allIds = Array.from(room.participants.keys());
+    room.participants.clear();
+    for (const pid of allIds) {
+      callLiveKitTwirp('RemoveParticipant', { room: room.roomId, identity: pid }, room.roomId).catch(() => {});
     }
-    participants.clear();
-    for (const sid of studentIds) {
-      callLiveKitTwirp('RemoveParticipant', { room: ROOM_NAME, identity: sid }).catch(() => {});
-    }
-    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot() });
+    callLiveKitTwirp('DeleteRoom', { room: room.roomId }, room.roomId).catch(() => {});
+    return sendJson(
+      res,
+      200,
+      { ok: true, state: getRoomStateSnapshot(room, claims.identity) },
+      { 'Set-Cookie': buildSessionCookie(req, '', 0) }
+    );
   }
 
   if (req.method === 'POST' && pathname === '/api/room/kick') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
     const body = await readJsonBody(req);
-    if (!isTeacherAuthorized(req, body)) return sendJson(res, 403, { ok: false, error: 'فقط معلم مجاز به اخراج دانش‌آموز است.' });
     const targetId = String(body.identity || '').trim();
     if (!targetId) return sendJson(res, 400, { ok: false, error: 'شناسه دانش‌آموز نامعتبر است.' });
-    participants.delete(targetId);
-    roomControl.kickedIdentities.add(targetId);
-    callLiveKitTwirp('RemoveParticipant', { room: ROOM_NAME, identity: targetId }).catch(() => {});
-    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot() });
+    const target = room.participants.get(targetId);
+    if (!target) {
+      return sendJson(res, 404, { ok: false, error: 'دانش‌آموز مورد نظر در این کلاس یافت نشد.' });
+    }
+    if (target.role === 'teacher') {
+      return sendJson(res, 400, { ok: false, error: 'امکان اخراج معلم وجود ندارد.' });
+    }
+    if (target.userKey) room.kickedUsers.add(target.userKey);
+    room.kickedIdentities.add(targetId);
+    room.participants.delete(targetId);
+    callLiveKitTwirp('RemoveParticipant', { room: room.roomId, identity: targetId }, room.roomId).catch(() => {});
+    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
   if (req.method === 'POST' && pathname === '/api/chat/send') {
-    const body = await readJsonBody(req);
-    const identity = String(body.identity || '').trim();
-    const isTeacher = isTeacherAuthorized(req, body);
-    const sender = participants.get(identity);
-    if (!sender && !isTeacher) return sendJson(res, 403, { ok: false, error: 'ابتدا وارد کلاس شوید.' });
+    const auth = authenticateRoomSession(req, res);
+    if (!auth) return;
+    const { claims, room } = auth;
+    const isTeacher = claims.role === 'teacher';
+    const sender = room.participants.get(claims.identity);
     if (sender) sender.lastSeenAt = Date.now();
-    if (!isTeacher && roomControl.chatLocked) {
+    if (!isTeacher && room.roomControl.chatLocked) {
       return sendJson(res, 403, { ok: false, error: 'چت کلاس توسط معلم بسته شده است.' });
     }
+    const body = await readJsonBody(req);
     const text = String(body.text || '').trim().slice(0, 320);
     if (!text) return sendJson(res, 400, { ok: false, error: 'متن پیام نمی‌تواند خالی باشد.' });
     const msg = {
       id: crypto.randomBytes(4).toString('hex'),
-      senderName: sender ? sender.name : 'معلم',
+      senderName: sender ? sender.name : claims.name || 'معلم',
       role: isTeacher ? 'teacher' : 'student',
       text,
       time: new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }),
     };
-    roomControl.chatMessages.push(msg);
-    if (roomControl.chatMessages.length > 100) roomControl.chatMessages.shift();
-    return sendJson(res, 200, { ok: true, message: msg, state: getRoomStateSnapshot(identity) });
+    room.roomControl.chatMessages.push(msg);
+    if (room.roomControl.chatMessages.length > 100) room.roomControl.chatMessages.shift();
+    return sendJson(res, 200, { ok: true, message: msg, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
   if (req.method === 'POST' && pathname === '/api/chat/lock') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
     const body = await readJsonBody(req);
-    if (!isTeacherAuthorized(req, body)) return sendJson(res, 403, { ok: false, error: 'فقط معلم مجاز به مدیریت چت است.' });
-    roomControl.chatLocked = Boolean(body.locked);
-    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot() });
+    room.roomControl.chatLocked = Boolean(body.locked);
+    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
   if (req.method === 'POST' && pathname === '/api/chat/clear') {
-    const body = await readJsonBody(req);
-    if (!isTeacherAuthorized(req, body)) return sendJson(res, 403, { ok: false, error: 'فقط معلم مجاز به پاک کردن چت است.' });
-    roomControl.chatMessages = [];
-    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot() });
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
+    room.roomControl.chatMessages = [];
+    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
   if (req.method === 'POST' && pathname === '/api/poll/create') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
     const body = await readJsonBody(req);
-    if (!isTeacherAuthorized(req, body)) return sendJson(res, 403, { ok: false, error: 'فقط معلم مجاز به ایجاد نظرسنجی است.' });
     const question = String(body.question || '').trim().slice(0, 180);
     const rawOpts = Array.isArray(body.options) ? body.options.map((x) => String(x || '').trim().slice(0, 80)).filter(Boolean) : [];
     if (!question || rawOpts.length < 2) {
       return sendJson(res, 400, { ok: false, error: 'لطفاً متن سوال و حداقل ۲ گزینه وارد کنید.' });
     }
-    roomControl.activePoll = {
+    room.roomControl.activePoll = {
       id: crypto.randomBytes(4).toString('hex'),
       question,
       isOpen: true,
       options: rawOpts.slice(0, 5).map((text) => ({ text, voters: [] })),
     };
-    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot() });
+    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
   if (req.method === 'POST' && pathname === '/api/poll/vote') {
+    const auth = authenticateRoomSession(req, res);
+    if (!auth) return;
+    const { claims, room } = auth;
     const body = await readJsonBody(req);
-    const identity = String(body.identity || '').trim();
     const optIdx = Number(body.optionIndex);
-    const poll = roomControl.activePoll;
+    const poll = room.roomControl.activePoll;
     if (!poll || !poll.isOpen) return sendJson(res, 400, { ok: false, error: 'نظرسنجی فعالی باز نیست.' });
-    if (!identity || !Number.isInteger(optIdx) || optIdx < 0 || optIdx >= poll.options.length) {
+    if (!Number.isInteger(optIdx) || optIdx < 0 || optIdx >= poll.options.length) {
       return sendJson(res, 400, { ok: false, error: 'گزینه انتخابی نامعتبر است.' });
     }
-    if (participants.has(identity)) participants.get(identity).lastSeenAt = Date.now();
+    const voterKey = claims.userKey || claims.identity;
+    const p = room.participants.get(claims.identity);
+    if (p) p.lastSeenAt = Date.now();
     for (const o of poll.options) {
-      o.voters = o.voters.filter((v) => v !== identity);
+      o.voters = o.voters.filter((v) => v !== voterKey && v !== claims.identity);
     }
-    poll.options[optIdx].voters.push(identity);
-    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(identity) });
+    poll.options[optIdx].voters.push(claims.identity);
+    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
   if (req.method === 'POST' && pathname === '/api/poll/close') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
     const body = await readJsonBody(req);
-    if (!isTeacherAuthorized(req, body)) return sendJson(res, 403, { ok: false, error: 'فقط معلم مجاز به بستن نظرسنجی است.' });
-    if (body.clear) roomControl.activePoll = null;
-    else if (roomControl.activePoll) roomControl.activePoll.isOpen = false;
-    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot() });
+    if (body.clear) room.roomControl.activePoll = null;
+    else if (room.roomControl.activePoll) room.roomControl.activePoll.isOpen = false;
+    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
   if (req.method === 'POST' && pathname === '/api/recording/status') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
     const body = await readJsonBody(req);
-    if (!isTeacherAuthorized(req, body)) return sendJson(res, 403, { ok: false, error: 'فقط معلم مجاز به ضبط کلاس است.' });
-    roomControl.isRecording = Boolean(body.isRecording);
-    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot() });
+    room.roomControl.isRecording = Boolean(body.isRecording);
+    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
   if (req.method === 'POST' && pathname === '/api/files/upload') {
-    const passcodeHeader = String(req.headers['x-teacher-passcode'] || '').trim();
-    if (!isTeacherAuthorized(req, { passcode: passcodeHeader })) {
-      return sendJson(res, 403, { ok: false, error: 'فقط معلم مجاز به اشتراک‌گذاری فایل است.' });
-    }
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
+
     let decodedName = 'file';
     try {
       decodedName = decodeURIComponent(String(req.headers['x-file-name'] || 'file'));
@@ -848,7 +1539,8 @@ async function handleApi(req, res, urlObj) {
     }
 
     const buf = Buffer.concat(chunks);
-    fs.writeFileSync(path.join(UPLOADS_DIR, storedName), buf);
+    const roomUploadDir = getRoomUploadDir(room.roomId);
+    fs.writeFileSync(path.join(roomUploadDir, storedName), buf);
     const fileItem = {
       id,
       name: rawName,
@@ -856,63 +1548,73 @@ async function handleApi(req, res, urlObj) {
       size: buf.length,
       mime: contentType,
       kind,
-      url: `/uploads/${storedName}`,
+      url: `/uploads/${room.roomId}/${storedName}`,
       createdAt: Date.now(),
     };
-    roomControl.sharedFiles.push(fileItem);
-    if (roomControl.sharedFiles.length > 50) {
-      const removed = roomControl.sharedFiles.shift();
+    room.roomControl.sharedFiles.push(fileItem);
+    if (room.roomControl.sharedFiles.length > 50) {
+      const removed = room.roomControl.sharedFiles.shift();
       if (removed) {
-        try { fs.unlinkSync(path.join(UPLOADS_DIR, removed.storedName)); } catch {}
+        try { fs.unlinkSync(path.join(roomUploadDir, removed.storedName)); } catch {}
       }
     }
-    return sendJson(res, 200, { ok: true, file: fileItem, state: getRoomStateSnapshot() });
+    return sendJson(res, 200, { ok: true, file: fileItem, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
   if (req.method === 'POST' && pathname === '/api/files/delete') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
     const body = await readJsonBody(req);
-    if (!isTeacherAuthorized(req, body)) return sendJson(res, 403, { ok: false, error: 'فقط معلم مجاز به حذف فایل است.' });
     const id = String(body.id || '').trim();
-    const idx = roomControl.sharedFiles.findIndex((f) => f.id === id);
+    const idx = room.roomControl.sharedFiles.findIndex((f) => f.id === id);
     if (idx >= 0) {
-      const [removed] = roomControl.sharedFiles.splice(idx, 1);
-      try { fs.unlinkSync(path.join(UPLOADS_DIR, removed.storedName)); } catch {}
-      if (roomControl.stageFileId === id) roomControl.stageFileId = null;
+      const [removed] = room.roomControl.sharedFiles.splice(idx, 1);
+      try { fs.unlinkSync(path.join(getRoomUploadDir(room.roomId), removed.storedName)); } catch {}
+      if (room.roomControl.stageFileId === id) room.roomControl.stageFileId = null;
     }
-    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot() });
+    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
   if (req.method === 'POST' && pathname === '/api/files/stage') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
     const body = await readJsonBody(req);
-    if (!isTeacherAuthorized(req, body)) return sendJson(res, 403, { ok: false, error: 'فقط معلم مجاز به تغییر نمایش صحنه است.' });
     const id = body.id ? String(body.id).trim() : null;
-    if (id && !roomControl.sharedFiles.some((f) => f.id === id)) {
+    if (id && !room.roomControl.sharedFiles.some((f) => f.id === id)) {
       return sendJson(res, 404, { ok: false, error: 'فایل مورد نظر یافت نشد.' });
     }
-    roomControl.stageFileId = id;
-    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot() });
+    room.roomControl.stageFileId = id;
+    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
-  if (req.method === 'GET' && urlObj.pathname === '/api/whiteboard/state') {
-    return sendJson(res, 200, { ok: true, whiteboard: whiteboardState });
+  if (req.method === 'GET' && pathname === '/api/whiteboard/state') {
+    const auth = authenticateRoomSession(req, res);
+    if (!auth) return;
+    return sendJson(res, 200, { ok: true, whiteboard: auth.room.whiteboardState });
   }
 
-  if (req.method === 'POST' && urlObj.pathname === '/api/whiteboard/op') {
+  if (req.method === 'POST' && pathname === '/api/whiteboard/op') {
+    const auth = authenticateRoomSession(req, res);
+    if (!auth) return;
+    const { claims, room } = auth;
+    const isTeacher = claims.role === 'teacher';
     const body = await readJsonBody(req);
-    const isTeacher = isTeacherAuthorized(req, body);
     const op = body.op;
     if (!op || typeof op !== 'object') {
       return sendJson(res, 400, { ok: false, error: 'عملیات تخته نامعتبر است.' });
     }
+    const wb = room.whiteboardState;
     const teacherOnlyTypes = new Set(['clear', 'page_add', 'page_switch', 'bg_change', 'lock_toggle']);
-    if (!isTeacher && (teacherOnlyTypes.has(op.type) || !whiteboardState.allowStudentDraw)) {
+    if (!isTeacher && (teacherOnlyTypes.has(op.type) || !wb.allowStudentDraw)) {
       return sendJson(res, 403, { ok: false, error: 'فقط معلم اجازه تغییر این بخش از تخته را دارد.' });
     }
 
-    const rawPageIdx = Number(toAsciiDigits(op.pageIndex ?? whiteboardState.currentPage));
-    const safePageIdx = Number.isFinite(rawPageIdx) ? rawPageIdx : whiteboardState.currentPage;
-    const pageIdx = Math.max(0, Math.min(whiteboardState.pages.length - 1, Math.trunc(safePageIdx)));
-    const page = whiteboardState.pages[pageIdx];
+    const rawPageIdx = Number(toAsciiDigits(op.pageIndex ?? wb.currentPage));
+    const safePageIdx = Number.isFinite(rawPageIdx) ? rawPageIdx : wb.currentPage;
+    const pageIdx = Math.max(0, Math.min(wb.pages.length - 1, Math.trunc(safePageIdx)));
+    const page = wb.pages[pageIdx];
 
     if (op.type === 'stroke' && op.stroke) {
       page.strokes.push(op.stroke);
@@ -929,17 +1631,22 @@ async function handleApi(req, res, urlObj) {
     } else if (op.type === 'bg_change' && typeof op.bg === 'string') {
       page.bg = op.bg;
     } else if (op.type === 'page_add') {
-      if (whiteboardState.pages.length < 20) {
-        whiteboardState.pages.push({ id: whiteboardState.pages.length + 1, bg: page.bg || 'grid', strokes: [] });
-        whiteboardState.currentPage = whiteboardState.pages.length - 1;
+      if (wb.pages.length < 20) {
+        wb.pages.push({ id: wb.pages.length + 1, bg: page.bg || 'grid', strokes: [] });
+        wb.currentPage = wb.pages.length - 1;
       }
     } else if (op.type === 'page_switch') {
-      whiteboardState.currentPage = pageIdx;
+      wb.currentPage = pageIdx;
     } else if (op.type === 'lock_toggle') {
-      whiteboardState.allowStudentDraw = Boolean(op.allowStudentDraw);
+      wb.allowStudentDraw = Boolean(op.allowStudentDraw);
     }
-    whiteboardState.version++;
-    return sendJson(res, 200, { ok: true, version: whiteboardState.version, currentPage: whiteboardState.currentPage, allowStudentDraw: whiteboardState.allowStudentDraw });
+    wb.version += 1;
+    return sendJson(res, 200, {
+      ok: true,
+      version: wb.version,
+      currentPage: wb.currentPage,
+      allowStudentDraw: wb.allowStudentDraw,
+    });
   }
 
   return sendJson(res, 404, { ok: false, error: 'صفحه یا مسیر درخواستی یافت نشد.' });
@@ -953,8 +1660,26 @@ function serveStatic(req, res, urlObj) {
   }
 
   if (urlObj.pathname.startsWith('/uploads/')) {
-    const safeName = path.basename(urlObj.pathname);
-    const fullUpload = path.join(UPLOADS_DIR, safeName);
+    const auth = authenticateRoomSession(req, res, { urlObj });
+    if (!auth) return;
+    const { claims, room } = auth;
+
+    const relUpload = urlObj.pathname.slice('/uploads/'.length);
+    const segments = relUpload.split('/').filter(Boolean);
+    if (segments.length !== 2) {
+      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('فایل یافت نشد.');
+      return;
+    }
+    const reqRoomId = sanitizeRoomId(segments[0]);
+    const safeName = path.basename(segments[1]);
+    if (!reqRoomId || reqRoomId !== claims.roomId) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      res.end('دسترسی به فایل‌های کلاس دیگر مجاز نیست.');
+      return;
+    }
+
+    const fullUpload = path.join(getRoomUploadDir(reqRoomId), safeName);
     if (!fs.existsSync(fullUpload)) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end('فایل یافت نشد.');
@@ -963,14 +1688,14 @@ function serveStatic(req, res, urlObj) {
     const ext = path.extname(safeName).toLowerCase();
     const mime = MIME_TYPES[ext] || 'application/octet-stream';
     const stat = fs.statSync(fullUpload);
-    const meta = roomControl.sharedFiles.find((f) => f.storedName === safeName);
+    const meta = room.roomControl.sharedFiles.find((f) => f.storedName === safeName);
     const SAFE_INLINE_EXTS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.webm', '.mp4', '.mp3']);
     const download = urlObj.searchParams.get('download') === '1' || !SAFE_INLINE_EXTS.has(ext);
     const dispName = encodeURIComponent(meta ? meta.name : safeName);
     const baseHeaders = {
       'Content-Type': mime,
       'Accept-Ranges': 'bytes',
-      'Cache-Control': 'private, max-age=3600',
+      'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     };
     if (download) {
@@ -1016,9 +1741,7 @@ function serveStatic(req, res, urlObj) {
     return;
   }
   if (relPath === '/favicon.ico') {
-    res.writeHead(204, {
-      'Cache-Control': 'public, max-age=86400',
-    });
+    res.writeHead(204, { 'Cache-Control': 'public, max-age=86400' });
     res.end();
     return;
   }
@@ -1083,5 +1806,5 @@ const server = http.createServer(async (req, res) => {
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`voice-class-test listening on http://${HOST}:${PORT} (room=${ROOM_NAME}, livekitWs=${LIVEKIT_WS_URL}, livekitHttp=${LIVEKIT_HTTP_URL})`);
+  console.log(`voice-class-test listening on http://${HOST}:${PORT} (multi-room isolated, livekitWs=${LIVEKIT_WS_URL}, livekitHttp=${LIVEKIT_HTTP_URL})`);
 });

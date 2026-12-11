@@ -219,16 +219,29 @@ body.wb-fs-active {
 }
 
 .wb-btn-mic {
-  background: #eef2ff;
-  border-color: rgba(79, 70, 229, 0.24);
-  color: #4f46e5;
+  background: #f1f5f9;
+  border-color: #94a3b8;
+  color: #1e293b;
+  font-weight: 800;
+}
+
+.wb-btn-mic:hover:not(:disabled) {
+  background: #e2e8f0;
+  border-color: #64748b;
+  color: #0f172a;
 }
 
 .wb-btn-mic.mic-on {
-  background: #059669;
-  border-color: #059669;
+  background: linear-gradient(135deg, #dc2626, #b91c1c);
+  border-color: #991b1b;
   color: #ffffff;
-  box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.18);
+  box-shadow: 0 0 0 3px rgba(220, 38, 38, 0.26);
+}
+
+.wb-btn-mic.mic-on:hover:not(:disabled) {
+  background: linear-gradient(135deg, #b91c1c, #991b1b);
+  border-color: #7f1d1d;
+  color: #ffffff;
 }
 
 /* Color Swatches */

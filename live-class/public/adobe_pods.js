@@ -28,9 +28,46 @@
     recordSeconds: 0,
     recordAudioCtx: null,
     recordMicStream: null,
+    recordCanvas: null,
+    recordCanvasTimer: null,
+    lastRecUrl: null,
+    lastRecBlob: null,
+    lastRecName: '',
+    lastRecMime: '',
     lastFilesKey: '',
     lastStageFileId: null,
+    autoStageNextUpload: false,
   };
+
+  function classifySharedFile(f) {
+    const name = String(f?.name || '');
+    const mime = String(f?.mime || '');
+    if (f?.kind === 'recording' || /^video\//i.test(mime) || /\.(webm|mp4|mov)$/i.test(name)) {
+      return { type: 'vid', ico: '🎬', label: f?.kind === 'recording' ? 'ضبط کلاس' : 'ویدئوی آموزشی', badge: 'ویدئو' };
+    }
+    if (/^image\//i.test(mime) || /\.(png|jpe?g|webp|gif|svg)$/i.test(name)) {
+      return { type: 'img', ico: '🖼️', label: 'تصویر آموزشی', badge: 'تصویر' };
+    }
+    if (/pdf/i.test(mime) || /\.pdf$/i.test(name)) {
+      return { type: 'pdf', ico: '📕', label: 'فایل PDF', badge: 'PDF' };
+    }
+    if (/^audio\//i.test(mime) || /\.(mp3|m4a|ogg|wav)$/i.test(name)) {
+      return { type: 'aud', ico: '🎵', label: 'فایل صوتی', badge: 'صوت' };
+    }
+    if (/word|officedocument\.wordprocessingml/i.test(mime) || /\.(doc|docx)$/i.test(name)) {
+      return { type: 'word', ico: '📘', label: 'سند Word', badge: 'Word' };
+    }
+    if (/powerpoint|presentationml/i.test(mime) || /\.(ppt|pptx)$/i.test(name)) {
+      return { type: 'ppt', ico: '📙', label: 'اسلاید PowerPoint', badge: 'PowerPoint' };
+    }
+    if (/excel|spreadsheetml/i.test(mime) || /\.(xls|xlsx|csv)$/i.test(name)) {
+      return { type: 'excel', ico: '📗', label: 'جدول Excel', badge: 'Excel' };
+    }
+    if (/^text\/plain/i.test(mime) || /\.txt$/i.test(name)) {
+      return { type: 'txt', ico: '📝', label: 'فایل متنی', badge: 'متن' };
+    }
+    return { type: 'other', ico: '📎', label: 'فایل آموزشی', badge: 'فایل' };
+  }
 
   function isTeacher() {
     return Boolean(ac.session && ac.session.role === 'teacher');
@@ -64,17 +101,13 @@
   async function postApi(url, body = {}, explicitSession = null) {
     const sess = explicitSession || ac.session;
     const headers = { 'Content-Type': 'application/json' };
-    if (sess?.teacherToken) headers.Authorization = `Bearer ${sess.teacherToken}`;
+    if (sess?.sessionToken) headers.Authorization = `Bearer ${sess.sessionToken}`;
     let res;
     try {
       res = await fetch(url, {
         method: 'POST',
         headers,
-        body: JSON.stringify({
-          ...(sess?.teacherPasscode ? { passcode: sess.teacherPasscode } : {}),
-          ...(sess?.identity ? { identity: sess.identity } : {}),
-          ...body,
-        }),
+        body: JSON.stringify(body || {}),
       });
     } catch (err) {
       throw new Error(toPersianErr(err, 'ارتباط با سرور برقرار نشد. لطفاً اتصال اینترنت خود را بررسی کنید.'));
@@ -114,6 +147,14 @@
     return `${fa(m)}:${fa(s)}`;
   }
 
+  function authedFileUrl(rawUrl, download = false) {
+    const tok = ac.session?.sessionToken ? `t=${encodeURIComponent(ac.session.sessionToken)}` : '';
+    const params = [];
+    if (download) params.push('download=1');
+    if (tok) params.push(tok);
+    return params.length ? `${rawUrl}?${params.join('&')}` : rawUrl;
+  }
+
   function renderFilesAndStage(serverState) {
     const files = Array.isArray(serverState.sharedFiles) ? serverState.sharedFiles : [];
     const stageId = serverState.stageFileId || null;
@@ -145,24 +186,20 @@
           listEl.innerHTML = '<div class="ac-empty-msg">هنوز فایلی یا ویدئوی ضبط‌شده‌ای به اشتراک گذاشته نشده است.</div>';
         } else {
           listEl.innerHTML = files.slice().reverse().map((f) => {
-            const isImg = /^image\//i.test(f.mime) || /\.(png|jpe?g|webp|gif)$/i.test(f.name);
-            const isPdf = /pdf/i.test(f.mime) || /\.pdf$/i.test(f.name);
-            const isRec = f.kind === 'recording' || /\.(webm|mp4)$/i.test(f.name);
-            const ico = isRec ? '🎬' : isPdf ? '📄' : isImg ? '🖼️' : '📎';
-            const canStage = isImg || isPdf || isRec;
+            const meta = classifySharedFile(f);
             const onStage = stageId === f.id;
             return `
               <div class="ac-file-item ${onStage ? 'ac-file-active' : ''}">
                 <div class="ac-file-meta">
-                  <span class="ac-file-ico">${ico}</span>
+                  <span class="ac-file-ico">${meta.ico}</span>
                   <div class="ac-file-info">
                     <div class="ac-file-name" title="${esc(f.name)}">${esc(f.name)}</div>
-                    <div class="ac-file-sub">${isRec ? 'ضبط کلاس' : 'فایل آموزشی'} • ${formatBytes(f.size)}</div>
+                    <div class="ac-file-sub">${meta.label} • ${formatBytes(f.size)}</div>
                   </div>
                 </div>
                 <div class="ac-file-actions">
-                  <a href="${esc(f.url)}?download=1" download="${esc(f.name)}" class="wb-btn">⬇️ دانلود</a>
-                  ${isTeacher() && canStage ? `<button type="button" class="wb-btn ${onStage ? 'wb-btn-primary' : ''} ac-file-stage-btn" data-fid="${esc(f.id)}">${onStage ? '👁️ روی صحنه' : '👁️ نمایش'}</button>` : ''}
+                  <a href="${esc(authedFileUrl(f.url, true))}" download="${esc(f.name)}" class="wb-btn">⬇️ دانلود</a>
+                  ${isTeacher() ? `<button type="button" class="wb-btn ${onStage ? 'wb-btn-primary' : ''} ac-file-stage-btn" data-fid="${esc(f.id)}">${onStage ? '👁️ روی صحنه' : '👁️ نمایش'}</button>` : ''}
                   ${isTeacher() ? `<button type="button" class="wb-btn wb-btn-danger ac-file-del-btn" data-fid="${esc(f.id)}" title="حذف فایل">🗑️</button>` : ''}
                 </div>
               </div>
@@ -203,21 +240,47 @@
           docStage.classList.remove('hidden');
           if (docTitle) docTitle.textContent = `📄 ${activeFile.name}`;
           if (docDl) {
-            docDl.href = `${activeFile.url}?download=1`;
+            docDl.href = authedFileUrl(activeFile.url, true);
             docDl.setAttribute('download', activeFile.name);
           }
           if (docClose) docClose.classList.toggle('hidden', !isTeacher());
-          const isImg = /^image\//i.test(activeFile.mime) || /\.(png|jpe?g|webp|gif)$/i.test(activeFile.name);
-          const isPdf = /pdf/i.test(activeFile.mime) || /\.pdf$/i.test(activeFile.name);
-          const isVid = /^video\//i.test(activeFile.mime) || /\.(webm|mp4)$/i.test(activeFile.name);
-          if (isImg) {
-            docBody.innerHTML = `<img src="${esc(activeFile.url)}" alt="${esc(activeFile.name)}" style="max-width:100%; max-height:65vh; border-radius:10px; display:block; margin:0 auto;" />`;
-          } else if (isPdf) {
-            docBody.innerHTML = `<iframe src="${esc(activeFile.url)}" style="width:100%; height:65vh; border:0; border-radius:10px; background:#fff;"></iframe>`;
-          } else if (isVid) {
-            docBody.innerHTML = `<video src="${esc(activeFile.url)}" controls style="width:100%; max-height:65vh; border-radius:10px; background:#000;"></video>`;
+          const meta = classifySharedFile(activeFile);
+          const viewUrl = authedFileUrl(activeFile.url, false);
+          const dlUrl = authedFileUrl(activeFile.url, true);
+          if (meta.type === 'img') {
+            docBody.innerHTML = `<img src="${esc(viewUrl)}" alt="${esc(activeFile.name)}" style="max-width:100%; max-height:65vh; border-radius:10px; display:block; margin:0 auto;" />`;
+          } else if (meta.type === 'pdf') {
+            docBody.innerHTML = `
+              <div style="display:flex; flex-direction:column; gap:8px;">
+                <iframe src="${esc(viewUrl)}" style="width:100%; height:62vh; border:0; border-radius:10px; background:#fff;"></iframe>
+                <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
+                  <a href="${esc(viewUrl)}" target="_blank" rel="noopener" class="wb-btn wb-btn-primary" style="text-decoration:none;">↗️ باز کردن کامل PDF (مناسب آیفون و موبایل)</a>
+                </div>
+              </div>
+            `;
+          } else if (meta.type === 'vid') {
+            docBody.innerHTML = `<video src="${esc(viewUrl)}" controls playsinline style="width:100%; max-height:65vh; border-radius:10px; background:#000;"></video>`;
+          } else if (meta.type === 'aud') {
+            docBody.innerHTML = `
+              <div class="ac-doc-card">
+                <div class="ac-doc-card-ico">${meta.ico}</div>
+                <span class="ac-doc-card-badge">${meta.badge}</span>
+                <div class="ac-doc-card-name">${esc(activeFile.name)}</div>
+                <div class="ac-doc-card-meta">${meta.label} • ${formatBytes(activeFile.size)}</div>
+                <audio src="${esc(viewUrl)}" controls style="width:100%; max-width:440px;"></audio>
+              </div>
+            `;
           } else {
-            docBody.innerHTML = `<div class="ac-empty-msg">برای مشاهده این فایل روی دکمه دانلود کلیک کنید.</div>`;
+            docBody.innerHTML = `
+              <div class="ac-doc-card">
+                <div class="ac-doc-card-ico">${meta.ico}</div>
+                <span class="ac-doc-card-badge">${meta.badge}</span>
+                <div class="ac-doc-card-name">${esc(activeFile.name)}</div>
+                <div class="ac-doc-card-meta">${meta.label} • ${formatBytes(activeFile.size)}</div>
+                <a href="${esc(dlUrl)}" download="${esc(activeFile.name)}" class="btn btn-gold btn-sm" style="text-decoration:none;">⬇️ دریافت و باز کردن فایل در دستگاه</a>
+                <div class="ac-doc-card-tip">این فایل برای همه دانش‌آموزان کلاس ارسال و روی صحنه قرار گرفت. برای نمایش زنده ورق‌زدن اسلایدهای پاورپوینت یا اسکرول متن، می‌توانید از گزینه «اشتراک کل صفحه نمایش» نیز استفاده کنید.</div>
+              </div>
+            `;
           }
         }
       }
@@ -237,8 +300,7 @@
         'X-File-Name': encodeURIComponent(fileName),
         'X-File-Kind': kind,
       };
-      if (sess?.teacherToken) headers.Authorization = `Bearer ${sess.teacherToken}`;
-      if (sess?.teacherPasscode) headers['X-Teacher-Passcode'] = sess.teacherPasscode;
+      if (sess?.sessionToken) headers.Authorization = `Bearer ${sess.sessionToken}`;
 
       const res = await fetch('/api/files/upload', {
         method: 'POST',
@@ -252,20 +314,59 @@
       if (ac.hooks?.notice) {
         ac.hooks.notice(kind === 'recording' ? 'فیلم ضبط‌شده کلاس ذخیره شد و در پاد «فایل‌ها» در دسترس است.' : `فایل «${fileName}» برای همه دانش‌آموزان به اشتراک گذاشته شد.`);
       }
+      return data.file || null;
     } catch (err) {
       if (ac.hooks?.notice) ac.hooks.notice(toPersianErr(err, 'خطا در آپلود فایل.'));
+      return null;
     } finally {
       if (statusEl) statusEl.classList.add('hidden');
     }
   }
 
-  async function toggleScreenShare() {
+  function openShareModal() {
+    if (!isTeacher()) return;
+    const modal = $('ac-share-modal');
+    if (!modal) return;
+    const canDisplayMedia = Boolean(navigator?.mediaDevices && typeof navigator.mediaDevices.getDisplayMedia === 'function');
+    $('ac-share-opt-entire')?.toggleAttribute('disabled', !canDisplayMedia);
+    $('ac-share-opt-tab')?.toggleAttribute('disabled', !canDisplayMedia);
+    $('ac-share-mobile-note')?.classList.toggle('hidden', canDisplayMedia);
+    modal.classList.remove('hidden');
+  }
+
+  function closeShareModal() {
+    $('ac-share-modal')?.classList.add('hidden');
+  }
+
+  async function toggleScreenShare(mode = 'entire') {
     const room = ac.hooks?.room;
     const btn = $('ac-screen-btn');
     if (!room || !isTeacher()) return;
     try {
       const next = !ac.screenSharing;
-      await room.localParticipant.setScreenShareEnabled(next, { audio: true });
+      if (next) {
+        const displaySurface = mode === 'tab' ? 'browser' : 'monitor';
+        const baseOpts = {
+          audio: true,
+          preferCurrentTab: false,
+          selfBrowserSurface: 'include',
+          surfaceSwitching: 'include',
+          systemAudio: 'include',
+        };
+        try {
+          await room.localParticipant.setScreenShareEnabled(true, {
+            ...baseOpts,
+            video: { displaySurface },
+          });
+        } catch (surfaceErr) {
+          if (surfaceErr && (surfaceErr.name === 'NotAllowedError' || surfaceErr.name === 'AbortError')) {
+            throw surfaceErr;
+          }
+          await room.localParticipant.setScreenShareEnabled(true, baseOpts);
+        }
+      } else {
+        await room.localParticipant.setScreenShareEnabled(false, { audio: true });
+      }
       ac.screenSharing = Boolean(room.localParticipant.isScreenShareEnabled);
       if (btn) {
         btn.textContent = ac.screenSharing ? '⏹️ توقف اشتراک صفحه' : '🖥️ اشتراک صفحه';
@@ -297,7 +398,13 @@
             if (ac.hooks?.notice) ac.hooks.notice('اشتراک‌گذاری صفحه نمایش متوقف شد.');
           }, { once: true });
         }
-        if (ac.hooks?.notice) ac.hooks.notice('صفحه نمایش شما به صورت زنده برای همه دانش‌آموزان پخش می‌شود.');
+        if (ac.hooks?.notice) {
+          ac.hooks.notice(
+            mode === 'tab'
+              ? 'پنجره یا تب انتخاب‌شده به صورت زنده برای همه دانش‌آموزان پخش می‌شود.'
+              : 'تصویر انتخاب‌شده به صورت زنده برای همه دانش‌آموزان پخش می‌شود. تا زمان توقف اشتراک، تصویر برقرار می‌ماند.'
+          );
+        }
       } else {
         if (wrap) wrap.innerHTML = '';
         syncScreenStageUi();
@@ -320,6 +427,11 @@
       clearInterval(ac.recordTimer);
       ac.recordTimer = null;
     }
+    if (ac.recordCanvasTimer) {
+      clearInterval(ac.recordCanvasTimer);
+      ac.recordCanvasTimer = null;
+    }
+    ac.recordCanvas = null;
     if (ac.recordMicStream) {
       ac.recordMicStream.getTracks().forEach((t) => t.stop());
       ac.recordMicStream = null;
@@ -328,6 +440,37 @@
       try { ac.recordAudioCtx.close(); } catch {}
       ac.recordAudioCtx = null;
     }
+  }
+
+  function showRecordingReadyBar({ url, fileName, size, isVideo }) {
+    const bar = $('ac-rec-ready-bar');
+    const titleEl = $('ac-rec-ready-title');
+    const metaEl = $('ac-rec-ready-meta');
+    const dlLink = $('ac-rec-dl-link');
+    const shareBtn = $('ac-rec-share-btn');
+    const srvLink = $('ac-rec-server-link');
+    if (!bar) return;
+    if (titleEl) {
+      titleEl.textContent = isVideo
+        ? '🎬 ویدئوی ضبط کلاس آماده دانلود است'
+        : '🎙️ فایل صوتی ضبط کلاس آماده دانلود است';
+    }
+    if (metaEl) {
+      metaEl.textContent = `${fileName} • ${formatBytes(size)}`;
+    }
+    if (dlLink) {
+      dlLink.href = url;
+      dlLink.setAttribute('download', fileName);
+    }
+    if (srvLink) {
+      srvLink.classList.add('hidden');
+      srvLink.href = '#';
+    }
+    if (shareBtn) {
+      const canShare = typeof navigator !== 'undefined' && typeof navigator.share === 'function';
+      shareBtn.classList.toggle('hidden', !canShare);
+    }
+    bar.classList.remove('hidden');
   }
 
   async function toggleRecording() {
@@ -350,11 +493,37 @@
       const tracks = [];
       const screenVideo = $('ac-screen-video-wrap')?.querySelector('video');
       const wbCanvas = $('wb-canvas');
+
       if (screenVideo && screenVideo.srcObject && screenVideo.srcObject.getVideoTracks().length) {
         tracks.push(screenVideo.srcObject.getVideoTracks()[0]);
-      } else if (wbCanvas && typeof wbCanvas.captureStream === 'function') {
-        const cStream = wbCanvas.captureStream(25);
-        if (cStream.getVideoTracks().length) tracks.push(cStream.getVideoTracks()[0]);
+      } else if (wbCanvas && wbCanvas.width > 0 && wbCanvas.height > 0 && typeof wbCanvas.captureStream === 'function') {
+        try {
+          // Offscreen mirror canvas painted on an interval so MediaRecorder always receives live frames
+          const mirror = document.createElement('canvas');
+          const scale = Math.min(1, 1280 / wbCanvas.width, 720 / wbCanvas.height);
+          mirror.width = Math.max(320, Math.round(wbCanvas.width * scale));
+          mirror.height = Math.max(180, Math.round(wbCanvas.height * scale));
+          const mctx = mirror.getContext('2d');
+          const paintMirror = () => {
+            if (!mctx || !wbCanvas.width || !wbCanvas.height) return;
+            mctx.fillStyle = '#ffffff';
+            mctx.fillRect(0, 0, mirror.width, mirror.height);
+            mctx.drawImage(wbCanvas, 0, 0, mirror.width, mirror.height);
+          };
+          paintMirror();
+          ac.recordCanvas = mirror;
+          ac.recordCanvasTimer = setInterval(paintMirror, 125);
+          const cStream = mirror.captureStream(10);
+          if (cStream && cStream.getVideoTracks().length) {
+            tracks.push(cStream.getVideoTracks()[0]);
+          }
+        } catch {
+          if (ac.recordCanvasTimer) {
+            clearInterval(ac.recordCanvasTimer);
+            ac.recordCanvasTimer = null;
+          }
+          ac.recordCanvas = null;
+        }
       }
 
       const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -363,17 +532,38 @@
         await ctx.resume().catch(() => {});
         const dest = ctx.createMediaStreamDestination();
         ac.recordAudioCtx = ctx;
+
+        // Reuse active LiveKit mic track when available (prevents mobile double-mic lock)
+        let micAttached = false;
+        let hasAudioInput = false;
         try {
-          const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
-          ac.recordMicStream = micStream;
-          ctx.createMediaStreamSource(micStream).connect(dest);
+          const lkPub = ac.hooks?.room?.localParticipant?.getTrackPublication?.(window.LivekitClient?.Track?.Source?.Microphone);
+          const lkTrack = lkPub?.track?.mediaStreamTrack;
+          if (lkTrack && lkTrack.readyState === 'live') {
+            ctx.createMediaStreamSource(new MediaStream([lkTrack])).connect(dest);
+            micAttached = true;
+            hasAudioInput = true;
+          }
         } catch {}
+
+        if (!micAttached && navigator.mediaDevices?.getUserMedia) {
+          try {
+            const micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            ac.recordMicStream = micStream;
+            ctx.createMediaStreamSource(micStream).connect(dest);
+            hasAudioInput = true;
+          } catch {}
+        }
+
         document.querySelectorAll('#remote-audio-container audio').forEach((el) => {
           try {
-            if (el.srcObject) ctx.createMediaStreamSource(el.srcObject).connect(dest);
+            if (el.srcObject) {
+              ctx.createMediaStreamSource(el.srcObject).connect(dest);
+              hasAudioInput = true;
+            }
           } catch {}
         });
-        if (dest.stream.getAudioTracks().length) {
+        if (hasAudioInput && dest.stream.getAudioTracks().length) {
           tracks.push(dest.stream.getAudioTracks()[0]);
         }
       }
@@ -384,13 +574,36 @@
         return;
       }
 
+      const hasVideo = tracks.some((t) => t.kind === 'video');
+      const mimeCandidates = hasVideo
+        ? [
+            'video/webm;codecs=vp9,opus',
+            'video/webm;codecs=vp8,opus',
+            'video/webm',
+            'video/mp4;codecs=avc1,mp4a.40.2',
+            'video/mp4',
+          ]
+        : [
+            'audio/webm;codecs=opus',
+            'audio/webm',
+            'audio/mp4',
+          ];
+
+      let chosenMime = '';
+      for (const m of mimeCandidates) {
+        try {
+          if (typeof MediaRecorder.isTypeSupported === 'function' && MediaRecorder.isTypeSupported(m)) {
+            chosenMime = m;
+            break;
+          }
+        } catch {}
+      }
+
       const combined = new MediaStream(tracks);
-      const mimeType = MediaRecorder.isTypeSupported('video/webm;codecs=vp9,opus')
-        ? 'video/webm;codecs=vp9,opus'
-        : MediaRecorder.isTypeSupported('video/webm')
-          ? 'video/webm'
-          : '';
-      const recorder = mimeType ? new MediaRecorder(combined, { mimeType, videoBitsPerSecond: 1200000 }) : new MediaRecorder(combined);
+      const recOpts = {};
+      if (chosenMime) recOpts.mimeType = chosenMime;
+      if (hasVideo) recOpts.videoBitsPerSecond = 1100000;
+      const recorder = Object.keys(recOpts).length ? new MediaRecorder(combined, recOpts) : new MediaRecorder(combined);
       ac.recorder = recorder;
       ac.recordChunks = [];
       ac.recording = true;
@@ -410,26 +623,64 @@
           btn.classList.add('btn-ghost');
         }
         $('ac-rec-pill')?.classList.add('hidden');
-        await postApi('/api/recording/status', { isRecording: false }, savedSession).catch(() => null);
 
-        const blob = new Blob(ac.recordChunks, { type: 'video/webm' });
+        const actualMime = recorder.mimeType || chosenMime || (hasVideo ? 'video/webm' : 'audio/webm');
+        const ext = actualMime.includes('mp4') ? '.mp4' : '.webm';
+        const blob = new Blob(ac.recordChunks, { type: actualMime });
         ac.recordChunks = [];
-        if (blob.size > 1000) {
+
+        let fname = '';
+        if (blob.size > 0) {
           const now = new Date();
           const stamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}-${String(now.getHours()).padStart(2, '0')}${String(now.getMinutes()).padStart(2, '0')}`;
-          const fname = `class-recording-${stamp}.webm`;
+          fname = `class-recording-${stamp}${ext}`;
+
+          if (ac.lastRecUrl) {
+            try { URL.revokeObjectURL(ac.lastRecUrl); } catch {}
+          }
           const objUrl = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = objUrl;
-          a.download = fname;
-          document.body.appendChild(a);
-          a.click();
-          a.remove();
-          setTimeout(() => URL.revokeObjectURL(objUrl), 10000);
-          if (blob.size <= 38 * 1024 * 1024) {
-            await uploadBinaryFile(blob, fname, 'recording', savedSession);
-          } else if (ac.hooks?.notice) {
-            ac.hooks.notice('ضبط کلاس روی دستگاه شما ذخیره شد.');
+          ac.lastRecUrl = objUrl;
+          ac.lastRecBlob = blob;
+          ac.lastRecName = fname;
+          ac.lastRecMime = actualMime;
+
+          // Trigger direct download synchronously BEFORE any await (preserves user gesture)
+          try {
+            const a = document.createElement('a');
+            a.href = objUrl;
+            a.download = fname;
+            a.style.display = 'none';
+            document.body.appendChild(a);
+            a.click();
+            a.remove();
+          } catch {}
+
+          // Always render persistent download & mobile share bar (never auto-revoked on a timer)
+          showRecordingReadyBar({
+            url: objUrl,
+            fileName: fname,
+            size: blob.size,
+            isVideo: hasVideo && !actualMime.startsWith('audio/'),
+          });
+        } else if (ac.hooks?.notice) {
+          ac.hooks.notice('فایل ضبط‌شده خالی بود؛ لطفاً دوباره تلاش کنید.');
+        }
+
+        await postApi('/api/recording/status', { isRecording: false }, savedSession).catch(() => null);
+
+        if (blob.size > 0 && blob.size <= 38 * 1024 * 1024) {
+          const uploaded = await uploadBinaryFile(blob, fname, 'recording', savedSession);
+          if (uploaded && uploaded.url) {
+            const srvLink = $('ac-rec-server-link');
+            const metaEl = $('ac-rec-ready-meta');
+            if (srvLink) {
+              srvLink.href = authedFileUrl(uploaded.url, true);
+              srvLink.setAttribute('download', fname);
+              srvLink.classList.remove('hidden');
+            }
+            if (metaEl) {
+              metaEl.textContent = `${fname} • ${formatBytes(blob.size)} • در لیست فایل‌های کلاس هم ذخیره شد ✓`;
+            }
           }
         }
       };
@@ -456,7 +707,9 @@
           pill.textContent = `🔴 در حال ضبط ${t}`;
         }
       }, 1000);
-      if (ac.hooks?.notice) ac.hooks.notice('ضبط آنلاین کلاس (تخته/صفحه + صدا) شروع شد.');
+      if (ac.hooks?.notice) {
+        ac.hooks.notice(hasVideo ? 'ضبط آنلاین کلاس (تخته/صفحه + صدا) شروع شد.' : 'ضبط صوتی کلاس شروع شد.');
+      }
     } catch {
       ac.recording = false;
       ac.recorder = null;
@@ -644,16 +897,74 @@
       btn.addEventListener('click', () => showPod(btn.dataset.pod));
     });
 
-    $('ac-screen-btn')?.addEventListener('click', toggleScreenShare);
+    $('ac-screen-btn')?.addEventListener('click', () => {
+      if (ac.screenSharing) {
+        toggleScreenShare('entire');
+      } else {
+        openShareModal();
+      }
+    });
+    $('ac-share-modal-close')?.addEventListener('click', closeShareModal);
+    $('ac-share-modal')?.addEventListener('click', (e) => {
+      if (e.target === $('ac-share-modal')) closeShareModal();
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && !$('ac-share-modal')?.classList.contains('hidden')) {
+        closeShareModal();
+      }
+    });
+    $('ac-share-opt-entire')?.addEventListener('click', () => {
+      closeShareModal();
+      toggleScreenShare('entire');
+    });
+    $('ac-share-opt-tab')?.addEventListener('click', () => {
+      closeShareModal();
+      toggleScreenShare('tab');
+    });
+    $('ac-share-opt-file')?.addEventListener('click', () => {
+      closeShareModal();
+      ac.autoStageNextUpload = true;
+      showPod('files');
+      $('ac-file-input')?.click();
+    });
     $('ac-record-btn')?.addEventListener('click', toggleRecording);
+    $('ac-rec-ready-close')?.addEventListener('click', () => {
+      $('ac-rec-ready-bar')?.classList.add('hidden');
+    });
+    $('ac-rec-share-btn')?.addEventListener('click', async () => {
+      if (!ac.lastRecBlob || typeof navigator?.share !== 'function') return;
+      try {
+        const file = new File([ac.lastRecBlob], ac.lastRecName || 'class-recording.webm', {
+          type: ac.lastRecMime || ac.lastRecBlob.type || 'video/webm',
+        });
+        if (typeof navigator.canShare === 'function' && navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: 'ضبط کلاس زنده مدار ریاضی' });
+        } else {
+          await navigator.share({ title: 'ضبط کلاس زنده مدار ریاضی', text: ac.lastRecName });
+        }
+      } catch {
+        // user cancelled share sheet
+      }
+    });
 
     $('ac-screen-fs-btn')?.addEventListener('click', () => {
       const el = $('ac-screen-stage');
       if (!el) return;
+      const vid = $('ac-screen-video-wrap')?.querySelector('video');
       if (document.fullscreenElement === el) {
         if (document.exitFullscreen) document.exitFullscreen().catch(() => {});
       } else if (el.requestFullscreen) {
-        el.requestFullscreen().catch(() => {});
+        el.requestFullscreen().catch(() => {
+          if (vid && typeof vid.webkitEnterFullscreen === 'function') {
+            try { vid.webkitEnterFullscreen(); } catch {}
+          }
+        });
+      } else if (el.webkitRequestFullscreen) {
+        try { el.webkitRequestFullscreen(); } catch {}
+      } else if (vid && typeof vid.webkitEnterFullscreen === 'function') {
+        try { vid.webkitEnterFullscreen(); } catch {}
+      } else if (ac.hooks?.notice) {
+        ac.hooks.notice('تمام‌صفحه خودکار در این مرورگر پشتیبانی نمی‌شود.');
       }
     });
     document.addEventListener('fullscreenchange', () => {
@@ -685,12 +996,22 @@
     $('ac-file-input')?.addEventListener('change', async (e) => {
       const file = e.target.files && e.target.files[0];
       e.target.value = '';
-      if (!file) return;
+      if (!file) {
+        ac.autoStageNextUpload = false;
+        return;
+      }
       if (file.size > 40 * 1024 * 1024) {
+        ac.autoStageNextUpload = false;
         if (ac.hooks?.notice) ac.hooks.notice('حجم فایل انتخاب‌شده بیش از حد مجاز (۴۰ مگابایت) است.');
         return;
       }
-      await uploadBinaryFile(file, file.name, 'file');
+      const shouldStage = ac.autoStageNextUpload;
+      ac.autoStageNextUpload = false;
+      const uploaded = await uploadBinaryFile(file, file.name, 'file');
+      if (shouldStage && uploaded?.id) {
+        const res = await postApi('/api/files/stage', { id: uploaded.id }).catch(() => null);
+        if (res?.state) renderState(res.state);
+      }
     });
 
     $('lock-room-btn')?.addEventListener('click', async () => {
@@ -798,6 +1119,14 @@
       if (ac.recording && ac.recorder) {
         try { ac.recorder.stop(); } catch {}
       }
+      if (ac.lastRecUrl) {
+        try { URL.revokeObjectURL(ac.lastRecUrl); } catch {}
+        ac.lastRecUrl = null;
+      }
+      ac.lastRecBlob = null;
+      ac.lastRecName = '';
+      ac.lastRecMime = '';
+      $('ac-rec-ready-bar')?.classList.add('hidden');
       const screenBtn = $('ac-screen-btn');
       if (screenBtn) {
         screenBtn.textContent = '🖥️ اشتراک صفحه';

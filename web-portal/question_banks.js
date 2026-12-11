@@ -1401,11 +1401,18 @@ function buildG9Ch4() {
   return { openPractice: b.mcqs, descriptivePractice: b.descs };
 }
 
+const BANKS_G6_MATH_SCI = require('./banks_g6_math_sci');
+const BANKS_G6_FA_NEG = require('./banks_g6_fa_neg');
+const BANKS_G6_SOC = require('./banks_g6_soc');
+const { enrichGrade6QuestionBanks } = require('./banks_g6_sampad_institutes');
 const BANKS_G7 = require('./banks_g7');
 const BANKS_G8 = require('./banks_g8');
 const BANKS_G9 = require('./banks_g9');
 
-const QUESTION_BANKS = {
+const QUESTION_BANKS = enrichGrade6QuestionBanks({
+  ...BANKS_G6_MATH_SCI,
+  ...BANKS_G6_FA_NEG,
+  ...BANKS_G6_SOC,
   ...BANKS_G7,
   'g7-ch4': buildG7Ch4(),
   'g7-ch5': buildG7Ch5(),
@@ -1413,6 +1420,6 @@ const QUESTION_BANKS = {
   'g8-ch4': buildG8Ch4(),
   ...BANKS_G9,
   'g9-ch4': buildG9Ch4(),
-};
+});
 
 module.exports = { QUESTION_BANKS };

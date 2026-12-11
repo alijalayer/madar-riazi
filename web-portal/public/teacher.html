@@ -7,6 +7,7 @@
   <title>پنل معلم | مدار ریاضی</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%234f46e5'/%3E%3Cstop offset='1' stop-color='%2306b6d4'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='url(%23g)'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' font-family='Tahoma,sans-serif' font-size='34' font-weight='bold' fill='%23ffffff'%3E%D9%85%3C/text%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/styles.css?v=21" />
+  <link rel="stylesheet" href="/teacher-modern.css?v=6" />
 </head>
 <body>
   <header class="topbar">
@@ -19,8 +20,7 @@
         </div>
       </div>
       <div class="topbar-actions">
-        <a href="https://voice-test.cringeworld.ir" target="_blank" rel="noopener" id="nav-live-link" class="btn btn-sm" style="background:#fff1f2; color:#be123c; border:1px solid #fecdd3; text-decoration:none;">🎙️ ورود به کلاس زنده</a>
-        <a href="/" id="nav-home-link" class="btn btn-outline btn-sm">بازگشت به صفحه اصلی / انتخاب نقش</a>
+        <a href="/" id="nav-home-link" class="btn btn-outline btn-sm">بازگشت به صفحه اصلی</a>
         <button id="logout-btn" class="btn btn-danger btn-sm hidden">خروج</button>
       </div>
     </div>
@@ -54,13 +54,14 @@
               <strong id="tp-name" class="teacher-profile-name">پروفایل معلم</strong>
               <span id="tp-role-badge" class="badge badge-warning">مدیر کل سامانه</span>
               <span id="tp-subject-badge" class="badge badge-primary">ریاضی</span>
+              <span id="tp-scope-pill" class="teacher-scope-pill">در حال بارگذاری...</span>
             </div>
             <div id="tp-meta" class="teacher-profile-meta">پروفایل رسمی معلم</div>
           </div>
         </div>
         <div class="teacher-profile-actions">
           <button type="button" id="preview-student-btn" class="btn btn-primary btn-sm">👁️ مشاهده پنل دانش‌آموز (این کلاس)</button>
-          <a href="https://voice-test.cringeworld.ir" target="_blank" rel="noopener noreferrer" class="btn btn-success btn-sm">🎙️ کلاس زنده و تخته سفید</a>
+          <button type="button" id="open-live-class-btn" class="btn btn-success btn-sm">🎙️ کلاس زنده و تخته سفید</button>
           <button type="button" id="toggle-super-admin-btn" class="btn btn-outline btn-sm hidden">⚙️ تنظیمات کل سامانه</button>
           <button type="button" id="toggle-change-pass-btn" class="btn btn-outline btn-sm">🔑 تغییر رمز عبور من</button>
           <button type="button" id="toggle-colleagues-btn" class="btn btn-outline btn-sm">👥 مدیریت معلم‌ها (همکاران)</button>
@@ -172,34 +173,22 @@
             <label class="field-label-sm">شماره تماس (اختیاری):</label>
             <input id="col-phone" class="input" dir="ltr" placeholder="شماره همراه (اختیاری)" />
           </div>
+          <div style="grid-column:1 / -1;">
+            <label class="field-label-sm">🏫 مدارس مجاز برای این معلم (معلم جدید فقط دانش‌آموزان و مطالب همین مدارس را می‌بیند):</label>
+            <div id="col-schools-box" class="school-checkboxes"></div>
+          </div>
           <button type="submit" class="btn btn-primary">+ ثبت پروفایل معلم</button>
         </form>
         <div id="colleague-msg" class="alert hidden" style="margin-top:12px;"></div>
       </div>
 
-      <div id="teacher-class-tabs" class="class-tabs-grid"></div>
-
-      <div class="card teacher-toolbar-card">
-        <div class="teacher-toolbar-group">
-          <label class="toolbar-label">کلاس / تمرین فعال:</label>
-          <select id="session-select" class="select teacher-session-select"></select>
-          <select id="session-mode-select" class="select teacher-mode-select" title="حالت جلسه">
-            <option value="practice">حالت: تمرین آموزشی</option>
-            <option value="exam">حالت: آزمون</option>
-          </select>
-          <button id="toggle-active-btn" class="btn btn-outline btn-sm"></button>
-        </div>
-        <div class="toolbar-actions">
-          <button id="new-session-btn" class="btn btn-primary btn-sm">+ تمرین / کلاس جدید</button>
-          <a id="export-csv-btn" href="#" class="btn btn-success btn-sm">خروجی اکسل (CSV)</a>
-        </div>
-      </div>
-
-      <div class="card school-codes-strip">
-        <div class="school-codes-label">🔐 کد ورود مدارس (برای ارسال به دانش‌آموزان):</div>
-        <div id="school-codes-badges" class="school-codes-badges">
-          <span class="badge badge-neutral">ورود دانش‌آموز: کد مدرسه + کد ملی ۱۰ رقمی</span>
-        </div>
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="monitor">👨‍🎓 پایش زنده و دانش‌آموزان</button>
+        <button type="button" class="tab-btn" data-tab="materials">📚 مطالب اختصاصی مدرسه</button>
+        <button type="button" class="tab-btn" data-tab="questions">📝 سوالات و کلید پاسخ</button>
+        <button type="button" class="tab-btn" data-tab="lesson">🎙️ درسنامه و ویس معلم</button>
+        <button type="button" class="tab-btn" data-tab="students">👥 مدیریت دانش‌آموزان</button>
+        <button type="button" class="tab-btn" data-tab="logins">📊 آخرین ورود و آمار سایت</button>
       </div>
 
       <div class="stats-grid">
@@ -221,12 +210,29 @@
         </div>
       </div>
 
-      <div class="tabs">
-        <button type="button" class="tab-btn active" data-tab="monitor">پایش زنده و پاسخ‌ها</button>
-        <button type="button" class="tab-btn" data-tab="questions">سوالات و کلید پاسخ درست</button>
-        <button type="button" class="tab-btn" data-tab="lesson">درسنامه و ویس معلم</button>
-        <button type="button" class="tab-btn" data-tab="students">مدیریت دانش‌آموزان</button>
-        <button type="button" class="tab-btn" data-tab="logins">آخرین ورود و آمار سایت</button>
+      <div id="teacher-class-tabs" class="class-tabs-grid"></div>
+
+      <div class="card teacher-toolbar-card">
+        <div class="teacher-toolbar-group">
+          <label class="toolbar-label">کلاس / درس فعال:</label>
+          <select id="session-select" class="select teacher-session-select"></select>
+          <select id="session-mode-select" class="select teacher-mode-select" title="حالت جلسه">
+            <option value="practice">حالت: تمرین آموزشی</option>
+            <option value="exam">حالت: آزمون</option>
+          </select>
+          <button id="toggle-active-btn" class="btn btn-outline btn-sm"></button>
+        </div>
+        <div class="toolbar-actions">
+          <button id="new-session-btn" class="btn btn-primary btn-sm">+ تمرین / کلاس جدید</button>
+          <a id="export-csv-btn" href="#" class="btn btn-success btn-sm">خروجی اکسل (CSV)</a>
+        </div>
+      </div>
+
+      <div class="card school-codes-strip">
+        <div class="school-codes-label">🔐 کد ورود مدرسه (دانش‌آموزان) و کلاس زنده معلم (کد ملی + رمز پنل):</div>
+        <div id="school-codes-badges" class="school-codes-badges">
+          <span class="badge badge-neutral">ورود دانش‌آموز: کد مدرسه + کد ملی ۱۰ رقمی</span>
+        </div>
       </div>
 
       <!-- Tab 1: Monitor -->
@@ -351,7 +357,87 @@
 
       <!-- Tab: Lesson Notes & Teacher Audio -->
       <div id="tab-lesson" class="card hidden">
-        <h3 class="section-heading" style="margin-bottom:14px;">مدیریت درسنامه و توضیح صوتی معلم</h3>
+        <!-- Instagram-Style Teacher Lesson Composer -> publishes directly to "درسنامه معلم" on the main site -->
+        <div style="background:linear-gradient(135deg,#eef2ff,#f0fdf4);border:1.5px solid #c7d2fe;border-radius:16px;padding:18px 20px;margin-bottom:20px;">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+            <div>
+              <h3 class="section-heading" style="margin:0;color:#1e1b4b;">✨ انتشار پست در بخش «درسنامه معلم» سایت</h3>
+              <div style="font-size:0.84rem;color:#475569;margin-top:4px;">همه جزئیات (عنوان، درس، فصل، کپشن، نکته طلایی، تصویر و ویس) را وارد کنید تا مستقیم در دسته‌بندی <strong>«👨‍🏫 درسنامه معلم»</strong> برای دانش‌آموزان شما منتشر شود.</div>
+            </div>
+          </div>
+          <form id="tl-composer-form" class="colleagues-add-form" novalidate>
+            <div>
+              <label class="field-label-sm">🏫 مدرسه مقصد:</label>
+              <select id="tl-school" class="select" required></select>
+            </div>
+            <div>
+              <label class="field-label-sm">📌 عنوان درسنامه:</label>
+              <input id="tl-title" class="input" placeholder="مثلاً: نکات طلایی فصل ۶ (سطح و حجم)" required />
+            </div>
+            <div>
+              <label class="field-label-sm">📚 نام درس:</label>
+              <select id="tl-subject" class="select">
+                <option value="ریاضی">ریاضی</option>
+                <option value="علوم تجربی">علوم تجربی</option>
+                <option value="فارسی">فارسی</option>
+                <option value="نگارش">نگارش</option>
+                <option value="مطالعات اجتماعی">مطالعات اجتماعی</option>
+                <option value="فیزیک">فیزیک</option>
+                <option value="شیمی">شیمی</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label-sm">🔖 فصل یا مبحث:</label>
+              <input id="tl-chapter" class="input" placeholder="مثلاً: پایه ششم • فصل ۴" />
+            </div>
+            <div>
+              <label class="field-label-sm">🏷️ نوع مطلب:</label>
+              <select id="tl-kind" class="select">
+                <option value="درسنامه کامل">درسنامه کامل</option>
+                <option value="نکته طلایی امتحان">نکته طلایی امتحان</option>
+                <option value="خلاصه شب امتحان">خلاصه شب امتحان</option>
+                <option value="رفع اشکال و مثال">رفع اشکال و مثال</option>
+              </select>
+            </div>
+            <div>
+              <label class="field-label-sm">#️⃣ برچسب‌ها (اختیاری):</label>
+              <input id="tl-tags" class="input" placeholder="#امتحان #فصل_اول #نکته_مهم" />
+            </div>
+            <div style="grid-column:1 / -1;">
+              <label class="field-label-sm">✍️ کپشن و متن کامل آموزشی:</label>
+              <textarea id="tl-caption" class="textarea" rows="4" placeholder="توضیحات کامل درس، نکات مهم، مثال‌ها یا راهنمای مطالعه برای دانش‌آموزان را اینجا بنویسید..." required></textarea>
+            </div>
+            <div style="grid-column:1 / -1;">
+              <label class="field-label-sm">💡 کادر نکته طلایی (اختیاری — به صورت برجسته نمایش داده می‌شود):</label>
+              <input id="tl-golden" class="input" placeholder="مثلاً: هرگز در محاسبه مساحت کل منشور، مساحت دو قاعده بالا و پایین را فراموش نکنید!" />
+            </div>
+            <div>
+              <label class="field-label-sm">🖼️ تصویر تخته یا جزوه (اختیاری — JPG/PNG):</label>
+              <input id="tl-img-file" type="file" accept="image/jpeg,image/png,image/webp" class="input" />
+            </div>
+            <div>
+              <label class="field-label-sm">🎙️ ویس توضیح معلم (اختیاری — MP3/M4A/OGG):</label>
+              <input id="tl-audio-file" type="file" accept="audio/mpeg,audio/mp3,audio/mp4,audio/ogg,audio/webm,.mp3,.m4a,.ogg,.webm" class="input" />
+            </div>
+            <div style="grid-column:1 / -1;">
+              <label class="field-label-sm">🔗 لینک پیوست فایل / PDF / ویدئو (اختیاری):</label>
+              <input id="tl-link" class="input" dir="ltr" placeholder="https://..." />
+            </div>
+            <div style="grid-column:1 / -1;display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+              <button type="submit" id="tl-publish-btn" class="btn btn-primary">🚀 انتشار در بخش «درسنامه معلم»</button>
+              <span id="tl-upload-progress" style="font-size:0.84rem;color:#4f46e5;font-weight:700;"></span>
+            </div>
+          </form>
+          <div id="tl-msg" class="alert hidden" style="margin-top:10px;"></div>
+          <div style="margin-top:16px;">
+            <h4 class="section-subheading" style="margin:0 0 10px;">📋 درسنامه‌های منتشرشده من در بخش «درسنامه معلم»</h4>
+            <div id="tl-posts-list"></div>
+          </div>
+        </div>
+
+        <details style="margin-top:8px;">
+          <summary style="cursor:pointer;font-weight:700;color:#475569;padding:8px 0;">⚙️ تنظیمات قدیمی ویس و درسنامه داخل همین جلسه تمرینی (اختیاری)</summary>
+        <h3 class="section-heading" style="margin:12px 0 14px;">مدیریت درسنامه و توضیح صوتی جلسه تمرینی</h3>
         <div class="form-grid">
           <div class="teacher-audio-panel">
             <h4 class="section-subheading" style="margin-bottom:10px;">ویس کوتاه آموزشی معلم (MP3 / OGG / WebM / M4A — حداکثر ۱۰ مگابایت)</h4>
@@ -383,6 +469,7 @@
           <h4 class="section-subheading" style="margin:0;">پیش‌نمایش درسنامه در صفحه دانش‌آموز</h4>
           <div id="teacher-lesson-preview"></div>
         </div>
+        </details>
       </div>
 
       <!-- Tab 3: Students -->
@@ -467,6 +554,41 @@
             <tbody id="activity-tbody"></tbody>
           </table>
         </div>
+      <!-- Tab 6: School-Specific Custom Materials -->
+      <div id="tab-materials" class="card hidden">
+        <div class="section-head-row" style="margin-bottom:14px;">
+          <div>
+            <h3 class="section-heading">📚 مطالب، جزوه‌ها و نکات اختصاصی مدرسه</h3>
+            <div style="font-size:0.84rem; color:var(--muted); margin-top:4px;">این مطالب فقط در پروفایل دانش‌آموزان همان مدرسه نمایش داده می‌شوند و از سایر مدارس جدا هستند.</div>
+          </div>
+        </div>
+        <form id="school-material-form" class="colleagues-add-form" novalidate style="margin-bottom:16px;">
+          <div>
+            <label class="field-label-sm">مدرسه مقصد:</label>
+            <select id="mat-school" class="select" required></select>
+          </div>
+          <div>
+            <label class="field-label-sm">عنوان مطلب / جزوه:</label>
+            <input id="mat-title" class="input" placeholder="مثلاً: جزوه جمع‌بندی فصل ۶ سطح و حجم" required />
+          </div>
+          <div>
+            <label class="field-label-sm">مبحث یا فصل (اختیاری):</label>
+            <input id="mat-chapter" class="input" placeholder="مثلاً: ریاضی هفتم - فصل ۶" />
+          </div>
+          <div>
+            <label class="field-label-sm">لینک فایل / ویدئو / PDF (اختیاری):</label>
+            <input id="mat-link" class="input" dir="ltr" placeholder="https://..." />
+          </div>
+          <div style="grid-column:1 / -1;">
+            <label class="field-label-sm">توضیحات یا متن آموزشی برای دانش‌آموزان:</label>
+            <textarea id="mat-desc" class="textarea" rows="3" placeholder="توضیحات، نکات کلیدی یا تکلیف مربوط به این مطلب..."></textarea>
+          </div>
+          <button type="submit" class="btn btn-primary">+ ثبت مطلب اختصاصی مدرسه</button>
+        </form>
+        <div id="mat-msg" class="alert hidden" style="margin-bottom:12px;"></div>
+        <div id="materials-list"></div>
+      </div>
+
       </div>
     </section>
   </main>
@@ -538,21 +660,7 @@
     </div>
   </div>
 
-  <footer class="site-footer">
-    <div class="footer-inner">
-      <div class="footer-brand">
-        <span class="footer-dot" aria-hidden="true"></span>
-        <strong>مدار ریاضی — پنل معلم</strong>
-        <span class="footer-sep">•</span>
-        <span class="footer-sub">پنل مدیریت، پایش زنده و تصحیح برخط</span>
-      </div>
-      <div class="footer-credit">
-        طراح و سازنده: جلایری (پیام‌رسان شاد و تماس) — <a href="tel:09032037807" dir="ltr" class="contact-tel-link">0903 203 7807</a>
-      </div>
-    </div>
-  </footer>
-
-  <script src="/teacher.js?v=23"></script>
+  <script src="/teacher.js?v=26"></script>
   <script>
     (function () {
       const toggleBtn = document.getElementById('toggle-colleagues-btn');
@@ -600,9 +708,18 @@
           if (data.me) {
             document.getElementById('tp-name').textContent = data.me.full_name;
             document.getElementById('tp-subject-badge').textContent = data.me.subject || 'ریاضی';
-            document.getElementById('tp-role-badge').textContent = data.me.is_super_admin ? 'مدیر کل سامانه' : 'دبیر همکار';
-            document.getElementById('tp-meta').textContent =
-              'کد ملی ثبت‌شده: ' + (data.me.national_id_masked || '***');
+            document.getElementById('tp-role-badge').textContent = data.me.is_super_admin ? 'مدیر کل سامانه' : 'پروفایل رسمی معلم';
+            document.getElementById('tp-meta').innerHTML =
+              'کد ملی ثبت‌شده: <span dir="ltr" style="unicode-bidi:isolate;display:inline-block;">' + esc(data.me.national_id_masked || '***') + '</span>';
+            const scopePill = document.getElementById('tp-scope-pill');
+            if (scopePill) {
+              if (data.me.is_super_admin) {
+                scopePill.textContent = '🌐 مدیر کل سامانه (همه مدارس)';
+              } else {
+                const allowedNames = (data.schools || []).map((s) => s.short_name || s.name).join('، ');
+                scopePill.textContent = '🏫 ' + (allowedNames || 'مدرسه من');
+              }
+            }
             const codesWrap = document.getElementById('school-codes-badges');
             if (codesWrap && Array.isArray(data.schools)) {
               codesWrap.innerHTML = data.schools.map((sc, i) => (
@@ -610,15 +727,48 @@
                 esc(sc.name || sc.short_name) + ': <strong dir="ltr">' + esc(sc.code) + '</strong></span>'
               )).join('') + '<span class="badge badge-neutral">ورود دانش‌آموز: کد مدرسه + کد ملی ۱۰ رقمی</span>';
             }
+            const colSchoolsBox = document.getElementById('col-schools-box');
+            if (colSchoolsBox && Array.isArray(data.schools)) {
+              colSchoolsBox.innerHTML = data.schools.map((sc) => (
+                '<label class="school-checkbox-pill"><input type="checkbox" name="col_school_slug" value="' + esc(sc.slug) + '" checked />' +
+                esc(sc.name || sc.short_name) + ' (' + esc(sc.code) + ')</label>'
+              )).join('');
+            }
+            const mySlugsArr = Array.isArray(data.me?.school_slugs) ? data.me.school_slugs : [];
+            const renderSchoolOptions = (schoolsList) => {
+              if (data.me?.is_super_admin && mySlugsArr.length) {
+                const mine = schoolsList.filter((s) => mySlugsArr.includes(s.slug));
+                const others = schoolsList.filter((s) => !mySlugsArr.includes(s.slug));
+                return (mine.length ? '<optgroup label="🏫 مدارس من">' + mine.map((sc) => '<option value="' + esc(sc.slug) + '">' + esc(sc.name || sc.short_name) + ' (کد ' + esc(sc.code) + ')</option>').join('') + '</optgroup>' : '') +
+                  (others.length ? '<optgroup label="🛠️ سایر مدارس (پشتیبانی)">' + others.map((sc) => '<option value="' + esc(sc.slug) + '">' + esc(sc.name || sc.short_name) + ' (کد ' + esc(sc.code) + ')</option>').join('') + '</optgroup>' : '');
+              }
+              return schoolsList.map((sc) => '<option value="' + esc(sc.slug) + '">' + esc(sc.name || sc.short_name) + ' (کد ' + esc(sc.code) + ')</option>').join('');
+            };
+            const matSchoolSel = document.getElementById('mat-school');
+            if (matSchoolSel && Array.isArray(data.schools)) {
+              matSchoolSel.innerHTML = renderSchoolOptions(data.schools);
+            }
+            const tlSchoolSel = document.getElementById('tl-school');
+            if (tlSchoolSel && Array.isArray(data.schools)) {
+              tlSchoolSel.innerHTML = renderSchoolOptions(data.schools);
+            }
+            loadTeacherLessonPosts();
             const saBtn = document.getElementById('toggle-super-admin-btn');
+            const loginsTabBtn = document.querySelector('.tab-btn[data-tab="logins"]');
             if (!data.me.is_super_admin) {
               if (form) form.classList.add('hidden');
               if (saBtn) saBtn.classList.add('hidden');
               if (saPanel) saPanel.classList.add('hidden');
+              if (toggleBtn) toggleBtn.classList.add('hidden');
+              if (panel) panel.classList.add('hidden');
+              if (loginsTabBtn) loginsTabBtn.classList.add('hidden');
             } else {
               if (form) form.classList.remove('hidden');
               if (saBtn) saBtn.classList.remove('hidden');
+              if (toggleBtn) toggleBtn.classList.remove('hidden');
+              if (loginsTabBtn) loginsTabBtn.classList.remove('hidden');
             }
+            loadSchoolMaterials();
           }
           if (Array.isArray(data.colleagues)) {
             listEl.innerHTML = data.colleagues.map((c) => (
@@ -698,12 +848,18 @@
             if (passInput) passInput.focus();
             return;
           }
+          const selectedSlugs = Array.from(document.querySelectorAll('input[name="col_school_slug"]:checked')).map((el) => el.value);
+          if (!selectedSlugs.length) {
+            showColleagueMsg('error', 'لطفاً حداقل یک مدرسه مجاز برای این معلم انتخاب کنید.');
+            return;
+          }
           const payload = {
             full_name: fullName,
             national_id: nationalId,
             password: colPass,
             subject: subjectInput.value.trim() || 'ریاضی',
             phone: phoneInput.value.trim(),
+            school_slugs: selectedSlugs,
           };
           const submitBtn = form.querySelector('button[type="submit"]');
           if (submitBtn) submitBtn.disabled = true;
@@ -728,6 +884,17 @@
           } finally {
             if (submitBtn) submitBtn.disabled = false;
           }
+        });
+      }
+
+      const openLiveBtn = document.getElementById('open-live-class-btn');
+      if (openLiveBtn) {
+        openLiveBtn.addEventListener('click', () => {
+          const sel = document.getElementById('session-select');
+          const sessionId = sel ? Number(sel.value) : 0;
+          const launchUrl = '/api/teacher/live-launch?session_id=' + encodeURIComponent(sessionId || 0);
+          const popup = window.open(launchUrl, '_blank');
+          if (!popup) window.location.assign(launchUrl);
         });
       }
 
@@ -1016,6 +1183,208 @@
         });
       }
 
+      function fileToDataUrl(file) {
+        return new Promise((resolve, reject) => {
+          const fr = new FileReader();
+          fr.onload = () => resolve(fr.result);
+          fr.onerror = () => reject(new Error('خطا در خواندن فایل.'));
+          fr.readAsDataURL(file);
+        });
+      }
+
+      async function uploadTeacherLessonMedia(file) {
+        if (!file) return '';
+        const dataUrl = await fileToDataUrl(file);
+        const r = await fetch('/api/teacher/lesson-media', {
+          method: 'POST', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ data_url: dataUrl }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (!r.ok || !d.url) throw new Error(d.error || 'خطا در آپلود فایل پیوست.');
+        return d.url;
+      }
+
+      async function loadTeacherLessonPosts() {
+        const box = document.getElementById('tl-posts-list');
+        if (!box) return;
+        try {
+          const r = await fetch('/api/teacher/lesson-posts', { credentials: 'same-origin' });
+          if (!r.ok) return;
+          const d = await r.json().catch(() => null);
+          const items = (d && d.lessons) || [];
+          if (!items.length) {
+            box.innerHTML = '<div style="padding:14px;text-align:center;color:#64748b;background:#fff;border-radius:12px;border:1px dashed #cbd5e1;font-size:0.86rem;">هنوز پستی در بخش «درسنامه معلم» منتشر نکرده‌اید.</div>';
+            return;
+          }
+          box.innerHTML = items.map((p) => (
+            '<div class="material-card-row" style="background:#fff;">' +
+              '<div style="flex:1;">' +
+                '<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">' +
+                  '<strong style="font-size:0.98rem;color:#0f172a;">' + esc(p.title) + '</strong>' +
+                  '<span class="badge badge-primary">' + esc(p.subject_label) + '</span>' +
+                  '<span class="badge badge-success">' + esc(p.kind_label) + '</span>' +
+                  (p.chapter_label ? '<span class="badge badge-neutral">' + esc(p.chapter_label) + '</span>' : '') +
+                '</div>' +
+                '<div style="font-size:0.85rem;color:#334155;margin-top:6px;white-space:pre-line;line-height:1.75;">' + esc(p.caption) + '</div>' +
+                (p.golden_note ? '<div style="margin-top:6px;padding:7px 11px;background:#fefce8;border-right:3px solid #eab308;border-radius:8px;font-size:0.83rem;color:#713f12;">💡 ' + esc(p.golden_note) + '</div>' : '') +
+                (p.image_url ? '<div style="margin-top:8px;"><img src="' + esc(p.image_url) + '" alt="" style="max-width:260px;max-height:160px;border-radius:10px;border:1px solid #e2e8f0;" /></div>' : '') +
+                (p.audio_url ? '<div style="margin-top:8px;"><audio controls src="' + esc(p.audio_url) + '" style="max-width:100%;height:36px;"></audio></div>' : '') +
+                (p.tags_text ? '<div style="margin-top:5px;font-size:0.78rem;color:#4f46e5;font-weight:700;">' + esc(p.tags_text) + '</div>' : '') +
+              '</div>' +
+              '<button type="button" class="btn btn-danger btn-sm del-tl-btn" data-id="' + esc(p.id) + '">حذف</button>' +
+            '</div>'
+          )).join('');
+          box.querySelectorAll('.del-tl-btn').forEach((b) => {
+            b.addEventListener('click', async () => {
+              if (!confirm('این پست درسنامه حذف شود؟')) return;
+              const dr = await fetch('/api/teacher/lesson-posts/' + encodeURIComponent(b.dataset.id), { method: 'DELETE', credentials: 'same-origin' });
+              if (dr.ok) loadTeacherLessonPosts();
+            });
+          });
+        } catch {}
+      }
+
+      const tlForm = document.getElementById('tl-composer-form');
+      const tlMsg = document.getElementById('tl-msg');
+      const tlProg = document.getElementById('tl-upload-progress');
+      if (tlForm) {
+        tlForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (tlMsg) tlMsg.classList.add('hidden');
+          const btn = document.getElementById('tl-publish-btn');
+          if (btn) btn.disabled = true;
+          try {
+            const imgFile = (document.getElementById('tl-img-file') || {}).files?.[0] || null;
+            const audFile = (document.getElementById('tl-audio-file') || {}).files?.[0] || null;
+            let imageUrl = '', audioUrl = '';
+            if (imgFile) {
+              if (tlProg) tlProg.textContent = 'در حال آپلود تصویر...';
+              imageUrl = await uploadTeacherLessonMedia(imgFile);
+            }
+            if (audFile) {
+              if (tlProg) tlProg.textContent = 'در حال آپلود ویس...';
+              audioUrl = await uploadTeacherLessonMedia(audFile);
+            }
+            if (tlProg) tlProg.textContent = 'در حال انتشار درسنامه...';
+            const payload = {
+              school_slug: (document.getElementById('tl-school') || {}).value || '',
+              title: ((document.getElementById('tl-title') || {}).value || '').trim(),
+              subject_label: (document.getElementById('tl-subject') || {}).value || 'ریاضی',
+              chapter_label: ((document.getElementById('tl-chapter') || {}).value || '').trim(),
+              kind_label: (document.getElementById('tl-kind') || {}).value || 'درسنامه کامل',
+              tags_text: ((document.getElementById('tl-tags') || {}).value || '').trim(),
+              caption: ((document.getElementById('tl-caption') || {}).value || '').trim(),
+              golden_note: ((document.getElementById('tl-golden') || {}).value || '').trim(),
+              link_url: ((document.getElementById('tl-link') || {}).value || '').trim(),
+              image_url: imageUrl,
+              audio_url: audioUrl,
+            };
+            const r = await fetch('/api/teacher/lesson-posts', {
+              method: 'POST', credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            const out = await r.json().catch(() => ({}));
+            if (tlMsg) {
+              tlMsg.className = r.ok ? 'alert alert-success' : 'alert alert-danger';
+              tlMsg.textContent = r.ok ? '✅ درسنامه شما با موفقیت در بخش «👨‍🏫 درسنامه معلم» سایت منتشر شد!' : faErr(out.error, r, 'خطا در انتشار درسنامه.');
+              tlMsg.classList.remove('hidden');
+            }
+            if (r.ok) {
+              tlForm.reset();
+              loadTeacherLessonPosts();
+            }
+          } catch (err) {
+            if (tlMsg) {
+              tlMsg.className = 'alert alert-danger';
+              tlMsg.textContent = faErr(err && err.message ? err.message : err, null, 'خطا در انتشار درسنامه.');
+              tlMsg.classList.remove('hidden');
+            }
+          } finally {
+            if (btn) btn.disabled = false;
+            if (tlProg) tlProg.textContent = '';
+          }
+        });
+      }
+
+      async function loadSchoolMaterials() {
+        const matList = document.getElementById('materials-list');
+        if (!matList) return;
+        try {
+          const r = await fetch('/api/teacher/materials', { credentials: 'same-origin' });
+          if (!r.ok) return;
+          const d = await r.json().catch(() => null);
+          const items = (d && d.materials) || [];
+          if (!items.length) {
+            matList.innerHTML = '<div style="padding:18px;text-align:center;color:var(--muted);background:#f8fafc;border-radius:12px;border:1px dashed #cbd5e1;">هنوز مطلب اختصاصی برای این مدرسه ثبت نشده است.</div>';
+            return;
+          }
+          matList.innerHTML = items.map((m) => (
+            '<div class="material-card-row">' +
+              '<div>' +
+                '<div style="font-weight:800;color:#0f172a;font-size:0.98rem;">📄 ' + esc(m.title) + '</div>' +
+                '<div style="font-size:0.8rem;color:#64748b;margin-top:3px;">🏫 ' + esc(m.school_name || m.school_slug) + (m.chapter_key ? ' • 📌 ' + esc(m.chapter_key) : '') + (m.teacher_name ? ' • 👨‍🏫 ' + esc(m.teacher_name) : '') + '</div>' +
+                (m.description ? '<div style="font-size:0.86rem;color:#334155;margin-top:6px;line-height:1.7;">' + esc(m.description) + '</div>' : '') +
+                (m.link_url ? '<div style="margin-top:6px;"><a href="' + esc(m.link_url) + '" target="_blank" rel="noopener" style="color:#4f46e5;font-weight:700;font-size:0.84rem;">🔗 مشاهده / دانلود فایل پیوست</a></div>' : '') +
+              '</div>' +
+              '<button type="button" class="btn btn-danger btn-sm del-mat-btn" data-id="' + esc(m.id) + '">حذف</button>' +
+            '</div>'
+          )).join('');
+          matList.querySelectorAll('.del-mat-btn').forEach((btn) => {
+            btn.addEventListener('click', async () => {
+              if (!confirm('این مطلب اختصاصی حذف شود؟')) return;
+              const dr = await fetch('/api/teacher/materials/' + encodeURIComponent(btn.dataset.id), { method: 'DELETE', credentials: 'same-origin' });
+              if (dr.ok) loadSchoolMaterials();
+            });
+          });
+        } catch {}
+      }
+      window.__madarLoadSchoolMaterials = loadSchoolMaterials;
+
+      const matForm = document.getElementById('school-material-form');
+      const matMsg = document.getElementById('mat-msg');
+      if (matForm) {
+        matForm.addEventListener('submit', async (e) => {
+          e.preventDefault();
+          if (matMsg) matMsg.classList.add('hidden');
+          const payload = {
+            school_slug: (document.getElementById('mat-school') || {}).value || '',
+            title: ((document.getElementById('mat-title') || {}).value || '').trim(),
+            chapter_key: ((document.getElementById('mat-chapter') || {}).value || '').trim(),
+            link_url: ((document.getElementById('mat-link') || {}).value || '').trim(),
+            description: ((document.getElementById('mat-desc') || {}).value || '').trim(),
+          };
+          const btn = matForm.querySelector('button[type="submit"]');
+          if (btn) btn.disabled = true;
+          try {
+            const r = await fetch('/api/teacher/materials', {
+              method: 'POST', credentials: 'same-origin',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+            });
+            const out = await r.json().catch(() => ({}));
+            if (matMsg) {
+              matMsg.className = r.ok ? 'alert alert-success' : 'alert alert-danger';
+              matMsg.textContent = r.ok ? '✅ مطلب اختصاصی با موفقیت برای دانش‌آموزان این مدرسه ثبت شد!' : faErr(out.error, r, 'خطا در ثبت مطلب.');
+              matMsg.classList.remove('hidden');
+            }
+            if (r.ok) {
+              matForm.reset();
+              loadSchoolMaterials();
+            }
+          } catch (err) {
+            if (matMsg) {
+              matMsg.className = 'alert alert-danger';
+              matMsg.textContent = faErr(err, null, 'ارتباط با سرور برقرار نشد.');
+              matMsg.classList.remove('hidden');
+            }
+          } finally {
+            if (btn) btn.disabled = false;
+          }
+        });
+      }
+
       // Sync profile & collapsible panels cleanly with teacher.js auth state
       window.__madarTeacherOnAuthChange = function (authenticated) {
         if (authenticated) {
@@ -1032,12 +1401,82 @@
         }
       };
 
+      // Universal Click-to-Sort on ANY table header <th> (A->Z / Z->A Persian & Numeric)
+      document.addEventListener('click', (e) => {
+        const th = e.target.closest('table thead th');
+        if (!th) return;
+        const table = th.closest('table');
+        const tbody = table && table.querySelector('tbody');
+        if (!tbody) return;
+        const headers = Array.from(th.parentElement.children);
+        const colIdx = headers.indexOf(th);
+        if (colIdx < 0) return;
+        const curDir = th.dataset.sortDir === 'asc' ? 'desc' : 'asc';
+        headers.forEach((h) => {
+          delete h.dataset.sortDir;
+          h.classList.remove('th-sort-asc', 'th-sort-desc');
+        });
+        th.dataset.sortDir = curDir;
+        th.classList.add(curDir === 'asc' ? 'th-sort-asc' : 'th-sort-desc');
+
+        const rows = Array.from(tbody.querySelectorAll('tr'));
+        const toNum = (txt) => {
+          const s = toEnDigits(txt).replace(/[,٬،\s]/g, '');
+          const m = s.match(/-?\d+(\.\d+)?/);
+          return m && /^\s*-?\d+(\.\d+)?\s*(%|از|سوال|دقیقه|بار)?\s*$/u.test(s) ? parseFloat(m[0]) : null;
+        };
+        rows.sort((rA, rB) => {
+          const tA = (rA.children[colIdx] ? rA.children[colIdx].innerText : '').trim();
+          const tB = (rB.children[colIdx] ? rB.children[colIdx].innerText : '').trim();
+          const nA = toNum(tA), nB = toNum(tB);
+          let cmp = (nA !== null && nB !== null) ? (nA - nB) : tA.localeCompare(tB, 'fa', { numeric: true, sensitivity: 'base' });
+          return curDir === 'asc' ? cmp : -cmp;
+        });
+        rows.forEach((r) => tbody.appendChild(r));
+      });
+
       // If teacher.js already finished checkAuth() before this inline script ran
       const dashView = document.getElementById('teacher-dashboard-view');
       if (dashView && !dashView.classList.contains('hidden')) {
         loadTeacherProfileAndColleagues();
       }
+      // Load live site stats into Teacher Panel footer
+      (async function loadTeacherFooterStats() {
+        try {
+          const r = await fetch('/api/public/stats');
+          if (!r.ok) return;
+          const d = await r.json().catch(() => null);
+          if (!d) return;
+          const toFa = (n) => String(n ?? 0).replace(/\d/g, (ch) => '۰۱۲۳۴۵۶۷۸۹'[Number(ch)]);
+          const set = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = toFa(val); };
+          set('tf-stat-today', d.todayPageViews ?? d.today_page_views ?? 0);
+          set('tf-stat-unique', d.todayUniqueVisitors ?? d.today_unique_visitors ?? 0);
+          set('tf-stat-total', d.totalPageViews ?? d.total_page_views ?? 0);
+          set('tf-stat-online', d.onlineRecent ?? d.online_recent ?? 1);
+          set('tf-stat-answers', d.totalPracticeAnswers ?? d.total_practice_answers ?? 0);
+        } catch {}
+      })();
     })();
   </script>
+
+  <footer class="teacher-sticky-footer">
+    <div class="teacher-footer-inner">
+      <div class="teacher-footer-brand">
+        <span><strong style="color:#0f172a;">مدار ریاضی</strong> • پنل معلمان</span>
+        <span>پشتیبانی: <strong>جلایری</strong> — <a href="tel:09032037807" dir="ltr" style="unicode-bidi:isolate;display:inline-block;color:#4f46e5;font-weight:800;text-decoration:none;">0903 203 7807</a></span>
+      </div>
+      <div class="teacher-footer-stats">
+        <span>بازدید امروز: <strong id="tf-stat-today" style="color:#0f172a;">۰</strong></span>
+        <span>•</span>
+        <span>یکتا: <strong id="tf-stat-unique" style="color:#0f172a;">۰</strong></span>
+        <span>•</span>
+        <span>کل: <strong id="tf-stat-total" style="color:#0f172a;">۰</strong></span>
+        <span>•</span>
+        <span>آنلاین: <strong id="tf-stat-online" style="color:#047857;">۱</strong></span>
+        <span>•</span>
+        <span>تمرین‌ها: <strong id="tf-stat-answers" style="color:#4f46e5;">۰</strong></span>
+      </div>
+    </div>
+  </footer>
 </body>
 </html>

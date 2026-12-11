@@ -12,6 +12,79 @@ const PORT = Number(process.env.PORT || 3456);
 const HOST = process.env.HOST || '0.0.0.0';
 const TEACHER_PASSCODE = String(process.env.TEACHER_PASSCODE || '1234');
 const SECRET = getOrCreateSecret();
+const VOICE_INTERNAL_SECRET = process.env.VOICE_INTERNAL_SECRET
+  ? String(process.env.VOICE_INTERNAL_SECRET)
+  : crypto.createHmac('sha256', TEACHER_PASSCODE).update('madar-voice-bridge-v1').digest('hex');
+
+function isValidInternalSecret(req) {
+  const remoteIp = String(req.socket?.remoteAddress || '');
+  const isLocal = remoteIp === '127.0.0.1' || remoteIp === '::1' || remoteIp === '::ffff:127.0.0.1';
+  if (!isLocal) return false;
+  const provided = String(req.headers['x-internal-secret'] || '').trim();
+  if (!provided || provided.length !== VOICE_INTERNAL_SECRET.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(provided, 'utf8'), Buffer.from(VOICE_INTERNAL_SECRET, 'utf8'));
+}
+
+function makeLiveRoomPrefix(schoolSlug, classCode) {
+  const s = String(schoolSlug || '').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+  const c = String(classCode || 'all').toLowerCase().replace(/[^a-z0-9-]+/g, '-').replace(/^-+|-+$/g, '');
+  return `room-${s}-${c || 'all'}-t`;
+}
+
+function makeLiveRoomId(schoolSlug, classCode, teacherId) {
+  const tId = Number(teacherId);
+  return `${makeLiveRoomPrefix(schoolSlug, classCode)}${Number.isInteger(tId) && tId > 0 ? tId : 0}`;
+}
+
+function resolveTeacherLiveRooms(teacherRow) {
+  if (!teacherRow) return [];
+  let allowedSlugs = null;
+  if (!teacherRow.is_super_admin) {
+    let slugs = [];
+    try { slugs = JSON.parse(teacherRow.school_slugs_json || '[]'); } catch {}
+    allowedSlugs = new Set(slugs.map((s) => String(s || '').trim()).filter(Boolean));
+  }
+  const allSchools = db.prepare('SELECT id, slug, name, short_name FROM schools ORDER BY id ASC').all();
+  const schools = allowedSlugs ? allSchools.filter((sc) => allowedSlugs.has(sc.slug)) : allSchools;
+  const rooms = [];
+  for (const sc of schools) {
+    const classRows = db
+      .prepare(
+        `SELECT class_code FROM student_accounts WHERE school_id = ?
+         UNION
+         SELECT class_code FROM sessions WHERE school_id = ?
+         ORDER BY class_code ASC`
+      )
+      .all(sc.id, sc.id);
+    for (const row of classRows) {
+      const cc = String(row.class_code || '').trim();
+      if (!cc) continue;
+      const schoolTitle = sc.short_name || sc.name;
+      rooms.push({
+        roomId: makeLiveRoomId(sc.slug, cc, teacherRow.id),
+        roomTitle: `${schoolTitle} — کلاس ${cc}`,
+        schoolSlug: sc.slug,
+        schoolName: schoolTitle,
+        classCode: cc,
+      });
+    }
+  }
+  return rooms;
+}
+const liveSsoTokens = new Map();
+function pruneLiveSsoTokens() {
+  const now = Date.now();
+  for (const [k, v] of liveSsoTokens.entries()) {
+    if (!v || v.exp < now) liveSsoTokens.delete(k);
+  }
+}
+const studentLiveSsoTokens = new Map();
+function pruneStudentLiveSsoTokens() {
+  const now = Date.now();
+  for (const [k, v] of studentLiveSsoTokens.entries()) {
+    if (!v || v.exp < now) studentLiveSsoTokens.delete(k);
+  }
+}
 const PUBLIC_DIR = path.join(__dirname, 'public');
 const MAX_JSON_BYTES = 256 * 1024;
 const MAX_UPLOAD_BYTES = 10 * 1024 * 1024;
@@ -863,7 +936,7 @@ function buildStudentSubmissionResult(session, student) {
   };
 }
 
-function buildCookie(name, value, maxAgeSeconds = 60 * 60 * 24 * 30, httpOnly = true) {
+function buildCookie(name, value, maxAgeSeconds = 60 * 60 * 24 * 30, httpOnly = true, isSecure = false) {
   const parts = [
     `${name}=${encodeURIComponent(value)}`,
     'Path=/',
@@ -871,7 +944,12 @@ function buildCookie(name, value, maxAgeSeconds = 60 * 60 * 24 * 30, httpOnly = 
     'SameSite=Lax',
   ];
   if (httpOnly) parts.push('HttpOnly');
+  if (isSecure) parts.push('Secure');
   return parts.join('; ');
+}
+
+function isHttpsReq(req) {
+  return String(req?.headers?.['x-forwarded-proto'] || '').toLowerCase() === 'https' || Boolean(req?.socket?.encrypted);
 }
 
 function getTodayDateStr() {
@@ -883,7 +961,7 @@ function getTodayDateStr() {
 function getAuthenticatedAccount(req) {
   const cookies = parseCookies(req);
   const payload = verifySignedToken(cookies.madar_account_token);
-  if (!payload) return null;
+  if (!payload || (payload.exp && payload.exp < Date.now())) return null;
   if (payload.role === 'teacher_preview' && payload.schoolId && payload.classCode) {
     const school = db.prepare('SELECT id, slug, name, short_name, code FROM schools WHERE id = ?').get(payload.schoolId);
     if (!school) return null;
@@ -1283,7 +1361,7 @@ async function handleApi(req, res, parsedUrl) {
     return sendJson(res, 200, { stats: getPublicSiteStats() });
   }
 
-  // --- PUBLIC CHAPTERS CATALOG (Grades 7, 8, 9) ---
+  // --- PUBLIC CHAPTERS CATALOG (Grades 6, 7, 8, 9) ---
   if (method === 'GET' && pathname === '/api/public/chapters') {
     const practiceCounts = {};
     for (const [k, bank] of Object.entries(QUESTION_BANKS)) {
@@ -1292,8 +1370,12 @@ async function handleApi(req, res, parsedUrl) {
         desc: bank.descriptivePractice.length,
       };
     }
+    const chapters = {};
+    for (const [k, ch] of Object.entries(CHAPTERS_CATALOG)) {
+      chapters[k] = { ...ch, subject: ch.subject || 'math' };
+    }
     return sendJson(res, 200, {
-      chapters: CHAPTERS_CATALOG,
+      chapters,
       practiceCounts,
     });
   }
@@ -1356,13 +1438,20 @@ async function handleApi(req, res, parsedUrl) {
       'UPDATE student_accounts SET last_login_at = ?, last_seen_at = ?, login_count = COALESCE(login_count, 0) + 1 WHERE id = ?'
     ).run(now, now, account.id);
 
-    const token = signPayload(JSON.stringify({ role: 'student_account', accountId: account.id, iat: Date.now() }));
+    const token = signPayload(
+      JSON.stringify({
+        role: 'student_account',
+        accountId: account.id,
+        iat: Date.now(),
+        exp: Date.now() + 1000 * 60 * 60 * 24 * 60,
+      })
+    );
     const profile = buildFullAccountProfilePayload(account, school);
     return sendJson(
       res,
       200,
       { ok: true, profile },
-      { 'Set-Cookie': buildCookie('madar_account_token', token, 60 * 60 * 24 * 60, true) }
+      { 'Set-Cookie': buildCookie('madar_account_token', token, 60 * 60 * 24 * 60, true, isHttpsReq(req)) }
     );
   }
 
@@ -1384,6 +1473,18 @@ async function handleApi(req, res, parsedUrl) {
   if (method === 'GET' && pathname === '/api/student/profile') {
     const auth = getAuthenticatedAccount(req);
     if (!auth) {
+      const teacher = getAuthenticatedTeacher(req);
+      if (teacher) {
+        return sendJson(res, 200, {
+          authenticated: true,
+          isTeacher: true,
+          teacher: formatTeacherRow(teacher),
+          profile: null,
+        });
+      }
+      if (parsedUrl.searchParams.get('silent') === '1') {
+        return sendJson(res, 200, { authenticated: false });
+      }
       return sendJson(res, 401, { authenticated: false, error: 'لطفاً با کد مدرسه و کد ملی وارد شوید.' });
     }
     try {
@@ -1396,6 +1497,80 @@ async function handleApi(req, res, parsedUrl) {
       authenticated: true,
       profile: buildFullAccountProfilePayload(auth.account, auth.school),
     });
+  }
+
+  if (method === 'GET' && pathname.startsWith('/api/public/teacher-media/')) {
+    const fname = path.basename(decodeURIComponent(pathname.slice('/api/public/teacher-media/'.length)));
+    if (!fname || !/^[a-zA-Z0-9._-]+$/.test(fname)) {
+      return sendJson(res, 400, { error: 'نام فایل نامعتبر است.' });
+    }
+    const fullPath = path.join(UPLOADS_DIR, 'teacher_lessons', fname);
+    if (!fs.existsSync(fullPath)) return sendJson(res, 404, { error: 'فایل یافت نشد.' });
+    return serveStatic(res, fullPath);
+  }
+
+  if (method === 'GET' && pathname === '/api/student/teacher-lessons') {
+    const auth = getAuthenticatedAccount(req);
+    const teacher = !auth ? getAuthenticatedTeacher(req) : null;
+    if (!auth && !teacher) {
+      return sendJson(res, 200, { ok: true, authenticated: false, lessons: [] });
+    }
+    let rows = [];
+    if (auth) {
+      rows = db
+        .prepare(
+          `SELECT l.*, t.full_name AS teacher_name, t.subject AS teacher_subject, s.name AS school_name
+           FROM teacher_lessons l
+           LEFT JOIN teachers t ON t.id = l.teacher_id
+           LEFT JOIN schools s ON s.slug = l.school_slug
+           WHERE l.school_slug = ? OR l.visibility = 'all'
+           ORDER BY l.id DESC`
+        )
+        .all(auth.school.slug);
+    } else if (teacher.is_super_admin) {
+      rows = db
+        .prepare(
+          `SELECT l.*, t.full_name AS teacher_name, t.subject AS teacher_subject, s.name AS school_name
+           FROM teacher_lessons l
+           LEFT JOIN teachers t ON t.id = l.teacher_id
+           LEFT JOIN schools s ON s.slug = l.school_slug
+           ORDER BY l.id DESC`
+        )
+        .all();
+    } else {
+      let slugs = [];
+      try { slugs = JSON.parse(teacher.school_slugs_json || '[]'); } catch {}
+      const slugSet = new Set(slugs);
+      rows = db
+        .prepare(
+          `SELECT l.*, t.full_name AS teacher_name, t.subject AS teacher_subject, s.name AS school_name
+           FROM teacher_lessons l
+           LEFT JOIN teachers t ON t.id = l.teacher_id
+           LEFT JOIN schools s ON s.slug = l.school_slug
+           ORDER BY l.id DESC`
+        )
+        .all()
+        .filter((r) => slugSet.has(r.school_slug) || r.visibility === 'all');
+    }
+    return sendJson(res, 200, { ok: true, authenticated: true, lessons: rows });
+  }
+
+  if (method === 'GET' && pathname === '/api/student/materials') {
+    const auth = getAuthenticatedAccount(req);
+    if (!auth) {
+      return sendJson(res, 401, { error: 'لطفاً وارد پروفایل دانش‌آموز شوید.' });
+    }
+    const items = db
+      .prepare(
+        `SELECT m.id, m.school_slug, m.title, m.description, m.chapter_key, m.link_url, m.created_at,
+                t.full_name AS teacher_name
+         FROM school_materials m
+         LEFT JOIN teachers t ON t.id = m.created_by_teacher_id
+         WHERE m.school_slug = ?
+         ORDER BY m.id DESC`
+      )
+      .all(auth.school.slug);
+    return sendJson(res, 200, { ok: true, school_name: auth.school.name, materials: items });
   }
 
   if (method === 'POST' && pathname === '/api/student/session/enter') {
@@ -2294,6 +2469,235 @@ async function handleApi(req, res, parsedUrl) {
     return db.prepare('SELECT * FROM teachers WHERE id = ? AND is_active = 1').get(payload.teacherId) || null;
   }
 
+  if (method === 'GET' && pathname === '/api/student/live-status') {
+    const auth = getAuthenticatedAccount(req);
+    if (!auth || auth.isPreview) {
+      return sendJson(res, 200, { ok: true, active: false });
+    }
+    const prefix = makeLiveRoomPrefix(auth.school.slug, auth.account.class_code);
+    const defaultTitle = `${auth.school.short_name || auth.school.name} — کلاس ${auth.account.class_code}`;
+    return (async () => {
+      let state = null;
+      try {
+        const r = await fetch(
+          `http://127.0.0.1:3567/api/internal/room-status?prefix=${encodeURIComponent(prefix)}`,
+          {
+            method: 'GET',
+            headers: { 'X-Internal-Secret': VOICE_INTERNAL_SECRET },
+            signal: AbortSignal.timeout(3000),
+          }
+        );
+        if (r.ok) state = await r.json().catch(() => null);
+      } catch {
+        state = null;
+      }
+      const active = Boolean(state && state.ok && state.roomId && state.teacherPresent && state.roomStatus === 'open');
+      return sendJson(res, 200, {
+        ok: true,
+        active,
+        roomId: active ? state.roomId : '',
+        roomTitle: (active && state.roomTitle) || defaultTitle,
+        counts: active ? state.counts : null,
+      });
+    })();
+  }
+
+  function sendLiveLaunchHtml(res, { title, message, targetUrl = '', backUrl = '/', status = 200 }) {
+    const safeTitle = String(title || 'کلاس آنلاین مدار ریاضی').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const safeMsg = String(message || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const escAttr = (v) => String(v || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+    const html = `<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>${safeTitle} | مدار ریاضی</title>
+  <style>
+    body{margin:0;min-height:100vh;display:grid;place-items:center;padding:20px;font-family:Tahoma,Arial,sans-serif;background:linear-gradient(135deg,#eef2ff,#f8fafc);color:#0f172a;direction:rtl}
+    .box{max-width:420px;width:100%;background:#fff;border:1px solid #cbd5e1;border-radius:18px;padding:24px;text-align:center;box-shadow:0 16px 40px rgba(15,23,42,.08)}
+    .spin{width:38px;height:38px;margin:0 auto 14px;border:3.5px solid #e0e7ff;border-top-color:#4f46e5;border-radius:50%;animation:r .8s linear infinite}
+    @keyframes r{to{transform:rotate(360deg)}}
+    h2{margin:0 0 8px;font-size:17px;color:#312e81}
+    p{margin:0 0 16px;font-size:13.5px;line-height:1.7;color:#475569}
+    .btn{display:inline-block;padding:10px 18px;border-radius:10px;background:#4f46e5;color:#fff;text-decoration:none;font-size:13.5px;font-weight:700}
+  </style>
+</head>
+<body>
+  <div class="box">
+    ${targetUrl ? '<div class="spin"></div>' : ''}
+    <h2>${safeTitle}</h2>
+    <p>${safeMsg}</p>
+    ${targetUrl
+      ? `<a class="btn" href="${escAttr(targetUrl)}">ورود به کلاس آنلاین ←</a><script>window.location.replace(${JSON.stringify(targetUrl)});</script>`
+      : `<a class="btn" href="${escAttr(backUrl)}">بازگشت به سامانه</a>`}
+  </div>
+</body>
+</html>`;
+    res.writeHead(status, {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store, no-cache, must-revalidate',
+    });
+    return res.end(html);
+  }
+
+  async function resolveStudentLiveSso(auth) {
+    if (!auth) {
+      return { status: 401, payload: { ok: false, error: 'نشست شما منقضی شده است؛ لطفاً دوباره وارد شوید.' } };
+    }
+    if (auth.isPreview) {
+      return {
+        status: 403,
+        payload: { ok: false, error: 'در حالت پیش‌نمایش دانش‌آموز، برای ورود به کلاس زنده از دکمه پنل معلم استفاده کنید.' },
+      };
+    }
+    const prefix = makeLiveRoomPrefix(auth.school.slug, auth.account.class_code);
+    const defaultTitle = `${auth.school.short_name || auth.school.name} — کلاس ${auth.account.class_code}`;
+    let state = null;
+    try {
+      const r = await fetch(
+        `http://127.0.0.1:3567/api/internal/room-status?prefix=${encodeURIComponent(prefix)}`,
+        {
+          method: 'GET',
+          headers: { 'X-Internal-Secret': VOICE_INTERNAL_SECRET },
+          signal: AbortSignal.timeout(3000),
+        }
+      );
+      if (r.ok) state = await r.json().catch(() => null);
+    } catch {
+      state = null;
+    }
+    if (!state || !state.roomId || !state.teacherPresent || state.roomStatus === 'ended') {
+      return {
+        status: 200,
+        payload: {
+          ok: false,
+          active: false,
+          message: 'در حال حاضر کلاس آنلاین فعالی برای کلاس شما یافت نشد. به محض شروع کلاس توسط معلم می‌توانید با یک کلیک وارد شوید.',
+        },
+      };
+    }
+    if (state.roomStatus === 'locked') {
+      return {
+        status: 200,
+        payload: { ok: false, active: false, message: 'ورود به این کلاس توسط معلم قفل شده است.' },
+      };
+    }
+    pruneStudentLiveSsoTokens();
+    const nonce = crypto.randomBytes(24).toString('hex');
+    studentLiveSsoTokens.set(nonce, {
+      account_id: auth.account.id,
+      full_name: auth.account.full_name,
+      school_slug: auth.school.slug,
+      school_name: auth.school.short_name || auth.school.name,
+      class_code: auth.account.class_code,
+      room_id: state.roomId,
+      room_title: state.roomTitle || defaultTitle,
+      exp: Date.now() + 90000,
+    });
+    return {
+      status: 200,
+      payload: {
+        ok: true,
+        active: true,
+        url: 'https://voice-test.cringeworld.ir/#studentSso=' + encodeURIComponent(nonce),
+      },
+    };
+  }
+
+  if (method === 'GET' && pathname === '/api/student/live-launch') {
+    const auth = getAuthenticatedAccount(req);
+    return resolveStudentLiveSso(auth).then(({ status, payload }) => {
+      if (payload.ok && payload.url) {
+        return sendLiveLaunchHtml(res, {
+          title: '🎙️ در حال ورود به کلاس آنلاین',
+          message: 'لطفاً چند لحظه صبر کنید؛ به صورت خودکار وارد کلاس زنده می‌شوید...',
+          targetUrl: payload.url,
+        });
+      }
+      return sendLiveLaunchHtml(res, {
+        title: 'کلاس آنلاین فعال نیست',
+        message: payload.message || payload.error || 'در حال حاضر هیچ کلاس آنلاینی فعال نیست.',
+        backUrl: '/',
+        status: status === 401 || status === 403 ? status : 200,
+      });
+    });
+  }
+
+  if (method === 'POST' && pathname === '/api/student/live-sso') {
+    const auth = getAuthenticatedAccount(req);
+    return resolveStudentLiveSso(auth).then(({ status, payload }) => sendJson(res, status, payload));
+  }
+
+  if (method === 'POST' && pathname === '/api/internal/consume-student-live-sso') {
+    if (!isValidInternalSecret(req)) return sendJson(res, 403, { ok: false, error: 'Forbidden' });
+    return readJsonBody(req).then((body) => {
+      pruneStudentLiveSsoTokens();
+      const token = String(body.studentSso || body.ssoToken || body.token || '').trim();
+      const entry = token ? studentLiveSsoTokens.get(token) : null;
+      if (!entry || entry.exp < Date.now()) {
+        return sendJson(res, 401, { ok: false, error: 'لینک ورود سریع منقضی شده است؛ لطفاً دوباره از پروفایل دانش‌آموز وارد شوید.' });
+      }
+      studentLiveSsoTokens.delete(token);
+      return sendJson(res, 200, {
+        ok: true,
+        student: {
+          account_id: entry.account_id,
+          full_name: entry.full_name,
+          school_slug: entry.school_slug,
+          school_name: entry.school_name,
+          class_code: entry.class_code,
+          room_id: entry.room_id,
+          room_title: entry.room_title,
+        },
+      });
+    });
+  }
+
+  if (method === 'POST' && pathname === '/api/internal/consume-live-sso') {
+    if (!isValidInternalSecret(req)) return sendJson(res, 403, { ok: false, error: 'Forbidden' });
+    return readJsonBody(req).then((body) => {
+      pruneLiveSsoTokens();
+      const token = String(body.ssoToken || '').trim();
+      const entry = token ? liveSsoTokens.get(token) : null;
+      if (!entry || entry.exp < Date.now()) {
+        return sendJson(res, 401, { ok: false, error: 'لینک ورود سریع منقضی شده است؛ لطفاً دوباره از پنل معلم وارد شوید.' });
+      }
+      liveSsoTokens.delete(token);
+      return sendJson(res, 200, { ok: true, teacher: entry.teacher });
+    });
+  }
+
+  if (method === 'POST' && pathname === '/api/internal/verify-teacher-live') {
+    if (!isValidInternalSecret(req)) {
+      return sendJson(res, 403, { ok: false, error: 'Forbidden' });
+    }
+    return readJsonBody(req).then((body) => {
+      const clientIp = String(body.client_ip || getClientIp(req) || 'local');
+      const rlKey = `internal-teacher:${clientIp}`;
+      const rl = checkRateLimit(rlKey);
+      if (rl.blocked) {
+        return sendJson(res, 429, {
+          ok: false,
+          error: `تعداد تلاش‌های ناموفق بیش از حد مجاز است. لطفاً ${rl.mins} دقیقه دیگر دوباره تلاش کنید.`,
+        });
+      }
+      const nid = normalizeNationalId(toAsciiDigits(String(body.national_id || body.code || '').trim()));
+      const password = String(body.password || body.passcode || '').trim();
+      if (!nid || !password) {
+        return sendJson(res, 400, { ok: false, error: 'لطفاً کد ملی ۱۰ رقمی و رمز عبور معلم را وارد کنید.' });
+      }
+      const nidHash = hashNationalId(nid, SECRET);
+      const matched = db.prepare('SELECT * FROM teachers WHERE national_id_hash = ? AND is_active = 1').get(nidHash);
+      if (!matched || !matched.password_hash || !verifyPassword(password, matched.password_hash)) {
+        recordLoginFailure(rlKey);
+        return sendJson(res, 401, { ok: false, error: 'کد ملی یا رمز عبور معلم نادرست است.' });
+      }
+      clearLoginFailures(rlKey);
+      const rooms = resolveTeacherLiveRooms(matched);
+      return sendJson(res, 200, { ok: true, teacher: formatTeacherRow(matched), rooms });
+    });
+  }
+
   if (method === 'POST' && pathname === '/api/teacher/login') {
     const rlKey = `teacher:${getClientIp(req)}`;
     const rl = checkRateLimit(rlKey);
@@ -2335,7 +2739,7 @@ async function handleApi(req, res, parsedUrl) {
           exp: Date.now() + 1000 * 60 * 60 * 24 * 7,
         })
       );
-      res.setHeader('Set-Cookie', buildCookie('teacher_auth', token, 60 * 60 * 24 * 7, true));
+      res.setHeader('Set-Cookie', buildCookie('teacher_auth', token, 60 * 60 * 24 * 7, true, isHttpsReq(req)));
       return sendJson(res, 200, { ok: true, teacher: formatTeacherRow(matchedTeacher) });
     });
   }
@@ -2356,14 +2760,272 @@ async function handleApi(req, res, parsedUrl) {
       return sendJson(res, 401, { error: 'نشست معلم منقضی شده است. لطفاً دوباره وارد شوید.' });
     }
 
+    function getAllowedScope(teacherRow) {
+      if (teacherRow && teacherRow.is_super_admin) return null;
+      let slugs = [];
+      try { slugs = JSON.parse((teacherRow && teacherRow.school_slugs_json) || '[]'); } catch {}
+      const slugSet = new Set(slugs.map((s) => String(s || '').trim()).filter(Boolean));
+      const schoolRows = db.prepare('SELECT id, slug FROM schools').all();
+      const idSet = new Set(schoolRows.filter((r) => slugSet.has(r.slug)).map((r) => r.id));
+      return { slugs: slugSet, ids: idSet };
+    }
+
+    function resolveTeacherLiveSso({ sessionId = 0, reqRoomId = '', reqSchoolSlug = '', reqClassCode = '' } = {}) {
+      const allowedRooms = resolveTeacherLiveRooms(currentTeacher);
+      let targetRoom = null;
+      if (Number.isInteger(sessionId) && sessionId > 0) {
+        const sessRow = db
+          .prepare(
+            `SELECT s.id, s.school_id, s.class_code, sc.slug AS school_slug, sc.short_name, sc.name AS school_name
+             FROM sessions s JOIN schools sc ON sc.id = s.school_id
+             WHERE s.id = ?`
+          )
+          .get(sessionId);
+        if (sessRow) {
+          const scope = getAllowedScope(currentTeacher);
+          if (scope && !scope.ids.has(sessRow.school_id)) {
+            return { status: 403, payload: { ok: false, error: 'دسترسی به کلاس این مدرسه مجاز نیست.' } };
+          }
+          const sName = sessRow.short_name || sessRow.school_name;
+          targetRoom = {
+            roomId: makeLiveRoomId(sessRow.school_slug, sessRow.class_code, currentTeacher.id),
+            roomTitle: `${sName} — کلاس ${sessRow.class_code}`,
+            schoolSlug: sessRow.school_slug,
+            schoolName: sName,
+            classCode: sessRow.class_code,
+          };
+        }
+      } else if (reqRoomId) {
+        targetRoom = allowedRooms.find((rm) => rm.roomId === reqRoomId) || null;
+        if (!targetRoom) {
+          return { status: 403, payload: { ok: false, error: 'دسترسی به این اتاق کلاس مجاز نیست.' } };
+        }
+      } else if (reqSchoolSlug && reqClassCode) {
+        targetRoom =
+          allowedRooms.find((rm) => rm.schoolSlug === reqSchoolSlug && rm.classCode === reqClassCode) || null;
+        if (!targetRoom) {
+          return { status: 403, payload: { ok: false, error: 'دسترسی به این کلاس مجاز نیست.' } };
+        }
+      }
+
+      if (!targetRoom) {
+        targetRoom = allowedRooms[0] || null;
+      }
+      if (!targetRoom) {
+        return { status: 400, payload: { ok: false, error: 'کلاسی برای ایجاد جلسه زنده یافت نشد.' } };
+      }
+
+      pruneLiveSsoTokens();
+      const nonce = crypto.randomBytes(24).toString('hex');
+      liveSsoTokens.set(nonce, {
+        teacher: {
+          ...formatTeacherRow(currentTeacher),
+          roomId: targetRoom.roomId,
+          roomTitle: targetRoom.roomTitle,
+          schoolSlug: targetRoom.schoolSlug,
+          schoolName: targetRoom.schoolName,
+          classCode: targetRoom.classCode,
+        },
+        exp: Date.now() + 90 * 1000,
+      });
+      return {
+        status: 200,
+        payload: {
+          ok: true,
+          roomId: targetRoom.roomId,
+          roomTitle: targetRoom.roomTitle,
+          url: 'https://voice-test.cringeworld.ir/#sso=' + encodeURIComponent(nonce),
+        },
+      };
+    }
+
+    if (method === 'GET' && pathname === '/api/teacher/live-launch') {
+      const sessionId = Number(parsedUrl.searchParams.get('session_id') || 0);
+      const reqRoomId = String(parsedUrl.searchParams.get('room_id') || '').trim();
+      const { status, payload } = resolveTeacherLiveSso({ sessionId, reqRoomId });
+      if (payload.ok && payload.url) {
+        return sendLiveLaunchHtml(res, {
+          title: `🎙️ در حال ایجاد ${payload.roomTitle || 'کلاس زنده'}`,
+          message: 'لطفاً چند لحظه صبر کنید؛ در حال انتقال به کلاس آنلاین...',
+          targetUrl: payload.url,
+        });
+      }
+      return sendLiveLaunchHtml(res, {
+        title: 'خطا در اتصال به کلاس زنده',
+        message: payload.error || 'امکان ایجاد جلسه کلاس آنلاین وجود نداشت.',
+        backUrl: '/teacher',
+        status,
+      });
+    }
+
+    if (method === 'POST' && pathname === '/api/teacher/live-sso') {
+      return readJsonBody(req)
+        .catch(() => ({}))
+        .then((body) => {
+          const { status, payload } = resolveTeacherLiveSso({
+            sessionId: Number(body && body.session_id),
+            reqRoomId: String((body && body.room_id) || '').trim(),
+            reqSchoolSlug: String((body && body.school_slug) || '').trim(),
+            reqClassCode: String((body && body.class_code) || '').trim(),
+          });
+          return sendJson(res, status, payload);
+        });
+    }
+
     if (method === 'GET' && pathname === '/api/teacher/colleagues') {
-      const list = db.prepare('SELECT * FROM teachers WHERE is_active = 1 ORDER BY is_super_admin DESC, id ASC').all().map(formatTeacherRow);
-      const schools = db.prepare('SELECT id, slug, name, short_name, code FROM schools ORDER BY id ASC').all();
+      const scope = getAllowedScope(currentTeacher);
+      const allSchools = db.prepare('SELECT id, slug, name, short_name, code FROM schools ORDER BY id ASC').all();
+      const schools = scope ? allSchools.filter((s) => scope.slugs.has(s.slug)) : allSchools;
+      const list = currentTeacher.is_super_admin
+        ? db.prepare('SELECT * FROM teachers WHERE is_active = 1 ORDER BY is_super_admin DESC, id ASC').all().map(formatTeacherRow)
+        : [formatTeacherRow(currentTeacher)];
       return sendJson(res, 200, {
         me: formatTeacherRow(currentTeacher),
         colleagues: list,
         schools,
       });
+    }
+
+    if (method === 'POST' && pathname === '/api/teacher/lesson-media') {
+      const body = await readJsonBody(req, 12 * 1024 * 1024);
+      const dataUrl = String(body.data_url || '').trim();
+      const m = dataUrl.match(/^data:(image\/(jpeg|jpg|png|webp)|audio\/(mpeg|mp3|mp4|m4a|ogg|webm|wav|x-m4a));base64,([A-Za-z0-9+/=\s]+)$/i);
+      if (!m) {
+        return sendJson(res, 400, { error: 'فرمت فایل پشتیبانی نمی‌شود (تصویر JPG/PNG/WebP یا ویس MP3/M4A/OGG/WebM).' });
+      }
+      const rawMime = m[1].toLowerCase();
+      const buf = Buffer.from(m[4].replace(/\s+/g, ''), 'base64');
+      if (buf.length > 9 * 1024 * 1024) {
+        return sendJson(res, 413, { error: 'حجم فایل حداکثر ۹ مگابایت است.' });
+      }
+      const extMap = {
+        'image/jpeg': '.jpg', 'image/jpg': '.jpg', 'image/png': '.png', 'image/webp': '.webp',
+        'audio/mpeg': '.mp3', 'audio/mp3': '.mp3', 'audio/mp4': '.m4a', 'audio/m4a': '.m4a',
+        'audio/x-m4a': '.m4a', 'audio/ogg': '.ogg', 'audio/webm': '.webm', 'audio/wav': '.wav',
+      };
+      const ext = extMap[rawMime] || '.bin';
+      const dir = path.join(UPLOADS_DIR, 'teacher_lessons');
+      fs.mkdirSync(dir, { recursive: true });
+      const fname = `tl_${Date.now()}_${crypto.randomBytes(6).toString('hex')}${ext}`;
+      fs.writeFileSync(path.join(dir, fname), buf);
+      return sendJson(res, 201, { ok: true, url: '/api/public/teacher-media/' + encodeURIComponent(fname) });
+    }
+
+    if (method === 'GET' && pathname === '/api/teacher/lesson-posts') {
+      const scope = getAllowedScope(currentTeacher);
+      const rows = db
+        .prepare(
+          `SELECT l.*, t.full_name AS teacher_name, s.name AS school_name, s.code AS school_code
+           FROM teacher_lessons l
+           LEFT JOIN teachers t ON t.id = l.teacher_id
+           LEFT JOIN schools s ON s.slug = l.school_slug
+           ORDER BY l.id DESC`
+        )
+        .all();
+      const filtered = scope ? rows.filter((r) => scope.slugs.has(r.school_slug)) : rows;
+      return sendJson(res, 200, { ok: true, lessons: filtered });
+    }
+
+    if (method === 'POST' && pathname === '/api/teacher/lesson-posts') {
+      const scope = getAllowedScope(currentTeacher);
+      const body = await readJsonBody(req);
+      const schoolSlug = String(body.school_slug || '').trim();
+      const title = normalizePersianText(body.title || '');
+      const subjectLabel = normalizePersianText(body.subject_label || currentTeacher.subject || 'ریاضی').slice(0, 60);
+      const chapterLabel = normalizePersianText(body.chapter_label || '').slice(0, 80);
+      const kindLabel = normalizePersianText(body.kind_label || 'درسنامه کامل').slice(0, 40);
+      const caption = String(body.caption || '').trim().slice(0, 8000);
+      const goldenNote = normalizePersianText(body.golden_note || '').slice(0, 1200);
+      const tagsText = normalizePersianText(body.tags_text || '').slice(0, 240);
+      const audioUrl = String(body.audio_url || '').trim().slice(0, 500);
+      const imageUrl = String(body.image_url || '').trim().slice(0, 500);
+      const linkUrl = String(body.link_url || '').trim().slice(0, 500);
+      const visibility = currentTeacher.is_super_admin && body.visibility === 'all' ? 'all' : 'school';
+
+      if (!schoolSlug) return sendJson(res, 400, { error: 'لطفاً مدرسه مقصد را انتخاب کنید.' });
+      if (scope && !scope.slugs.has(schoolSlug)) {
+        return sendJson(res, 403, { error: 'شما فقط مجاز به انتشار درسنامه برای مدرسه خودتان هستید.' });
+      }
+      if (!title || title.length < 3) return sendJson(res, 400, { error: 'عنوان درسنامه باید حداقل ۳ کاراکتر باشد.' });
+      if (!caption || caption.length < 5) return sendJson(res, 400, { error: 'لطفاً متن یا کپشن درسنامه را بنویسید.' });
+
+      const info = db
+        .prepare(
+          `INSERT INTO teacher_lessons
+            (school_slug, teacher_id, title, subject_label, chapter_label, kind_label, caption, golden_note, tags_text, audio_url, image_url, link_url, visibility, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(
+          schoolSlug, currentTeacher.id, title, subjectLabel, chapterLabel, kindLabel,
+          caption, goldenNote, tagsText, audioUrl, imageUrl, linkUrl, visibility, new Date().toISOString()
+        );
+      return sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
+    }
+
+    if (method === 'DELETE' && pathname.startsWith('/api/teacher/lesson-posts/')) {
+      const postId = Number(pathname.split('/').pop());
+      if (!postId) return sendJson(res, 400, { error: 'شناسه نامعتبر است.' });
+      const row = db.prepare('SELECT * FROM teacher_lessons WHERE id = ?').get(postId);
+      if (!row) return sendJson(res, 404, { error: 'درسنامه یافت نشد.' });
+      const scope = getAllowedScope(currentTeacher);
+      if (scope && !scope.slugs.has(row.school_slug)) {
+        return sendJson(res, 403, { error: 'اجازه حذف این درسنامه را ندارید.' });
+      }
+      db.prepare('DELETE FROM teacher_lessons WHERE id = ?').run(postId);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (method === 'GET' && pathname === '/api/teacher/materials') {
+      const scope = getAllowedScope(currentTeacher);
+      const rows = db
+        .prepare(
+          `SELECT m.id, m.school_slug, m.title, m.description, m.chapter_key, m.link_url, m.created_at,
+                  s.name AS school_name, s.code AS school_code, t.full_name AS teacher_name
+           FROM school_materials m
+           LEFT JOIN schools s ON s.slug = m.school_slug
+           LEFT JOIN teachers t ON t.id = m.created_by_teacher_id
+           ORDER BY m.id DESC`
+        )
+        .all();
+      const filtered = scope ? rows.filter((r) => scope.slugs.has(r.school_slug)) : rows;
+      return sendJson(res, 200, { ok: true, materials: filtered });
+    }
+
+    if (method === 'POST' && pathname === '/api/teacher/materials') {
+      const scope = getAllowedScope(currentTeacher);
+      const body = await readJsonBody(req);
+      const schoolSlug = String(body.school_slug || '').trim();
+      const title = normalizePersianText(body.title || '');
+      const description = normalizePersianText(body.description || '');
+      const chapterKey = String(body.chapter_key || '').trim().slice(0, 32);
+      const linkUrl = String(body.link_url || '').trim().slice(0, 500);
+      if (!schoolSlug) return sendJson(res, 400, { error: 'لطفاً مدرسه مقصد را انتخاب کنید.' });
+      if (scope && !scope.slugs.has(schoolSlug)) {
+        return sendJson(res, 403, { error: 'شما فقط مجاز به ثبت مطلب برای مدرسه اختصاص‌داده‌شده به خودتان هستید.' });
+      }
+      const schoolRow = db.prepare('SELECT id, slug FROM schools WHERE slug = ?').get(schoolSlug);
+      if (!schoolRow) return sendJson(res, 404, { error: 'مدرسه انتخاب‌شده یافت نشد.' });
+      if (!title || title.length < 3) return sendJson(res, 400, { error: 'عنوان مطلب باید حداقل ۳ کاراکتر باشد.' });
+      const info = db
+        .prepare(
+          `INSERT INTO school_materials (school_slug, title, description, chapter_key, link_url, created_by_teacher_id, created_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?)`
+        )
+        .run(schoolSlug, title, description, chapterKey, linkUrl, currentTeacher.id, new Date().toISOString());
+      return sendJson(res, 201, { ok: true, id: Number(info.lastInsertRowid) });
+    }
+
+    if (method === 'DELETE' && pathname.startsWith('/api/teacher/materials/')) {
+      const matId = Number(pathname.split('/').pop());
+      if (!matId) return sendJson(res, 400, { error: 'شناسه نامعتبر است.' });
+      const row = db.prepare('SELECT * FROM school_materials WHERE id = ?').get(matId);
+      if (!row) return sendJson(res, 404, { error: 'مطلب مورد نظر یافت نشد.' });
+      const scope = getAllowedScope(currentTeacher);
+      if (scope && !scope.slugs.has(row.school_slug)) {
+        return sendJson(res, 403, { error: 'دسترسی حذف برای این مدرسه مجاز نیست.' });
+      }
+      db.prepare('DELETE FROM school_materials WHERE id = ?').run(matId);
+      return sendJson(res, 200, { ok: true });
     }
 
     if (method === 'GET' && pathname === '/api/teacher/admin/settings') {
@@ -2532,6 +3194,9 @@ async function handleApi(req, res, parsedUrl) {
     }
 
     if (method === 'GET' && pathname === '/api/teacher/activity') {
+      if (!currentTeacher.is_super_admin) {
+        return sendJson(res, 403, { error: 'آمار کل سایت و آخرین ورود همه کاربران فقط ویژه مدیر کل سامانه است.' });
+      }
       const accounts = db
         .prepare(
           `SELECT a.id, a.full_name, a.grade, a.class_code, a.last_login_at, a.last_seen_at,
@@ -2553,13 +3218,25 @@ async function handleApi(req, res, parsedUrl) {
     }
 
     if (method === 'GET' && pathname === '/api/teacher/overview') {
-      const sessions = db
+      const scope = getAllowedScope(currentTeacher);
+      const allSessions = db
         .prepare('SELECT * FROM sessions ORDER BY class_code ASC, id ASC')
         .all()
         .map(formatSessionForTeacher);
+      const sessions = scope ? allSessions.filter((s) => scope.ids.has(Number(s.school_id))) : allSessions;
       const requestedId = Number(parsedUrl.searchParams.get('sessionId'));
+      let mySchoolSlugs = [];
+      try { mySchoolSlugs = JSON.parse((currentTeacher && currentTeacher.school_slugs_json) || '[]'); } catch {}
+      const mySchoolRows = mySchoolSlugs.length
+        ? db.prepare('SELECT id, slug FROM schools').all().filter((s) => mySchoolSlugs.includes(s.slug))
+        : [];
+      const mySchoolIds = new Set(mySchoolRows.map((r) => Number(r.id)));
+      const defaultSession =
+        (currentTeacher.is_super_admin && mySchoolIds.size
+          ? sessions.find((s) => mySchoolIds.has(Number(s.school_id)))
+          : null) || sessions[0] || null;
       const currentSession =
-        (requestedId && sessions.find((s) => s.id === requestedId)) || sessions[0] || null;
+        (requestedId && sessions.find((s) => s.id === requestedId)) || defaultSession;
 
       if (!currentSession) {
         return sendJson(res, 200, { sessions: [], currentSession: null, students: [], questions: [] });
@@ -2641,10 +3318,13 @@ async function handleApi(req, res, parsedUrl) {
         sharedQuestions.length +
         Math.max(0, ...Array.from(personalQuestionsByStudent.values(), (arr) => arr.length));
 
-      const schools = db.prepare('SELECT id, slug, name, short_name, code FROM schools ORDER BY id ASC').all();
+      const allSchools = db.prepare('SELECT id, slug, name, short_name, code FROM schools ORDER BY id ASC').all();
+      const schools = scope ? allSchools.filter((s) => scope.slugs.has(s.slug)) : allSchools;
 
       return sendJson(res, 200, {
         schools,
+        my_school_slugs: mySchoolSlugs,
+        is_super_admin: Boolean(currentTeacher.is_super_admin),
         sessions,
         currentSession: {
           ...currentSession,
@@ -3334,8 +4014,8 @@ const server = http.createServer(async (req, res) => {
   <circle cx="1070" cy="540" r="220" fill="rgba(255,255,255,0.08)"/>
   <rect x="90" y="90" width="1020" height="450" rx="36" fill="rgba(255,255,255,0.96)"/>
   <text x="600" y="255" text-anchor="middle" font-family="Tahoma, sans-serif" font-size="68" font-weight="800" fill="#0f172a">مدار ریاضی</text>
-  <text x="600" y="335" text-anchor="middle" font-family="Tahoma, sans-serif" font-size="34" font-weight="700" fill="#4f46e5">آموزش مفهومی، بانک ۹۱۷ سوال و آزمایشگاه تعاملی ریاضی</text>
-  <text x="600" y="405" text-anchor="middle" font-family="Tahoma, sans-serif" font-size="26" fill="#334155">پایه‌های هفتم، هشتم و نهم • دسترسی آنلاین و اپلیکیشن اندروید ریاضی‌آموز</text>
+  <text x="600" y="335" text-anchor="middle" font-family="Tahoma, sans-serif" font-size="31" font-weight="700" fill="#4f46e5">۲۶ فصل کامل، ۹۹ درس، ۵۴ ویدئو و بانک ۳٬۴۱۰ سوال ریاضی</text>
+  <text x="600" y="405" text-anchor="middle" font-family="Tahoma, sans-serif" font-size="25" fill="#334155">پایه‌های هفتم، هشتم و نهم • ۱۷ آزمایشگاه تعاملی و اپلیکیشن اندروید ریاضی‌آموز</text>
   <text x="600" y="480" text-anchor="middle" font-family="Tahoma, sans-serif" font-size="22" font-weight="700" fill="#047857">riazi.cringeworld.ir</text>
 </svg>`;
       res.writeHead(200, {
@@ -3354,10 +4034,12 @@ const server = http.createServer(async (req, res) => {
     }
     if (
       pathname === '/styles.css' ||
+      pathname === '/teacher-modern.css' ||
       pathname === '/teacher.js' ||
       pathname === '/madar.css' ||
       pathname === '/madar.js' ||
-      pathname === '/labs.js'
+      pathname === '/labs.js' ||
+      pathname === '/g6-visuals.js'
     ) {
       return serveStatic(res, path.join(PUBLIC_DIR, pathname.slice(1)));
     }

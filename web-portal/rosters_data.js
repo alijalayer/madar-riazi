@@ -24,6 +24,7 @@ const TEACHERS_SEED = [
 ];
 
 const MASTER_STUDENTS = [
+  { school: 'demo-school', full_name: 'دانش‌آموز نمونه ششم', grade: 6, class_code: '601', national_id: '4444444444', access_code: '4444444444' },
   { school: 'demo-school', full_name: 'دانش‌آموز نمونه هفتم', grade: 7, class_code: '701', national_id: '1111111111', access_code: '1111111111' },
   { school: 'demo-school', full_name: 'دانش‌آموز نمونه هشتم', grade: 8, class_code: '801', national_id: '2222222222', access_code: '2222222222' },
   { school: 'demo-school', full_name: 'دانش‌آموز نمونه نهم', grade: 9, class_code: '901', national_id: '3333333333', access_code: '3333333333' },

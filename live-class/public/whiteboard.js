@@ -311,19 +311,13 @@
     if (persist) {
       try {
         const headers = { 'Content-Type': 'application/json' };
-        if (wb.session?.teacherToken) {
-          headers.Authorization = `Bearer ${wb.session.teacherToken}`;
-        }
-        if (wb.session?.teacherPasscode) {
-          headers['x-teacher-passcode'] = wb.session.teacherPasscode;
+        if (wb.session?.sessionToken) {
+          headers.Authorization = `Bearer ${wb.session.sessionToken}`;
         }
         fetch('/api/whiteboard/op', {
           method: 'POST',
           headers,
-          body: JSON.stringify({
-            passcode: wb.session?.teacherPasscode || '',
-            op,
-          }),
+          body: JSON.stringify({ op }),
           cache: 'no-store',
         }).catch(() => {});
       } catch {
@@ -370,7 +364,11 @@
 
   async function fetchInitialState() {
     try {
-      const res = await fetch('/api/whiteboard/state', { cache: 'no-store' });
+      const headers = {};
+      if (wb.session?.sessionToken) {
+        headers.Authorization = `Bearer ${wb.session.sessionToken}`;
+      }
+      const res = await fetch('/api/whiteboard/state', { headers, cache: 'no-store' });
       if (!res.ok) return;
       const data = await res.json().catch(() => null);
       if (data && data.ok && data.whiteboard) {
@@ -460,7 +458,12 @@
       ? explicitState
       : Boolean(wb.micHooks && wb.micHooks.isMicOn && wb.micHooks.isMicOn());
     btn.classList.toggle('mic-on', on);
-    btn.textContent = on ? '🎙️ صدا: روشن' : '🔇 صدا: خاموش';
+    btn.dataset.micState = on ? 'on' : 'off';
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    btn.innerHTML = on
+      ? '<span class="mic-live-dot" aria-hidden="true"></span><span>🔴 صدا وصل</span>'
+      : '<span>🔇 صدا قطع</span>';
+    btn.title = on ? 'صدا وصل است (برای قطع میکروفون کلیک کنید)' : 'صدا قطع است (برای وصل میکروفون کلیک کنید)';
   }
 
   // ==================== POINTER & STYLUS INPUT HANDLERS ====================
@@ -790,8 +793,13 @@
       wb.room = null;
       wb.session = null;
       wb.micHooks = null;
+      wb.pages = [{ id: 1, bg: 'grid', strokes: [] }];
+      wb.currentPage = 0;
+      wb.redoStack = [];
+      wb.allowStudentDraw = false;
       closeTextEditor();
       closeClearConfirm();
+      renderMain();
       document.body.classList.remove('wb-fs-active');
       $('wb-shell')?.classList.remove('wb-fullscreen');
       if ($('wb-fullscreen-btn')) $('wb-fullscreen-btn').textContent = '⛶ تمام‌صفحه';

@@ -189,13 +189,60 @@ function runSchemaMigrations() {
       value TEXT NOT NULL
     );
 
+    CREATE TABLE IF NOT EXISTS site_daily_stats (
+      day TEXT PRIMARY KEY,
+      page_views INTEGER NOT NULL DEFAULT 0,
+      unique_visitors INTEGER NOT NULL DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS site_visitor_hits (
+      day TEXT NOT NULL,
+      ip_hash TEXT NOT NULL,
+      last_seen_ms INTEGER NOT NULL,
+      PRIMARY KEY (day, ip_hash)
+    );
+
+    CREATE TABLE IF NOT EXISTS school_materials (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      school_slug TEXT NOT NULL,
+      title TEXT NOT NULL,
+      description TEXT NOT NULL DEFAULT '',
+      chapter_key TEXT NOT NULL DEFAULT '',
+      link_url TEXT NOT NULL DEFAULT '',
+      created_by_teacher_id INTEGER,
+      created_at TEXT NOT NULL
+    );
+
+    CREATE TABLE IF NOT EXISTS teacher_lessons (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      school_slug TEXT NOT NULL,
+      teacher_id INTEGER NOT NULL,
+      title TEXT NOT NULL,
+      subject_label TEXT NOT NULL DEFAULT '',
+      chapter_label TEXT NOT NULL DEFAULT '',
+      kind_label TEXT NOT NULL DEFAULT 'درسنامه کامل',
+      caption TEXT NOT NULL DEFAULT '',
+      golden_note TEXT NOT NULL DEFAULT '',
+      tags_text TEXT NOT NULL DEFAULT '',
+      audio_url TEXT NOT NULL DEFAULT '',
+      image_url TEXT NOT NULL DEFAULT '',
+      link_url TEXT NOT NULL DEFAULT '',
+      visibility TEXT NOT NULL DEFAULT 'school',
+      created_at TEXT NOT NULL
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_teacher_lessons_slug ON teacher_lessons(school_slug, id DESC);
+    CREATE INDEX IF NOT EXISTS idx_school_materials_slug ON school_materials(school_slug, id DESC);
     CREATE INDEX IF NOT EXISTS idx_student_accounts_school_class ON student_accounts(school_id, class_code);
     CREATE INDEX IF NOT EXISTS idx_students_account ON students(account_id);
     CREATE INDEX IF NOT EXISTS idx_study_logs_account_date ON study_logs(account_id, study_date);
     CREATE INDEX IF NOT EXISTS idx_practice_completions_account ON practice_completions(account_id, chapter_key);
+    CREATE INDEX IF NOT EXISTS idx_site_visitor_hits_seen ON site_visitor_hits(last_seen_ms);
   `);
 
   ensureColumn('student_accounts', 'password_hash', "TEXT NOT NULL DEFAULT ''");
+  ensureColumn('student_accounts', 'last_seen_at', 'TEXT');
+  ensureColumn('student_accounts', 'login_count', 'INTEGER NOT NULL DEFAULT 0');
   ensureColumn('teachers', 'password_hash', "TEXT NOT NULL DEFAULT ''");
 }
 
@@ -591,7 +638,9 @@ function syncMultiSchoolPlatform() {
       schoolBySlug.set(s.slug, existing);
     }
 
-    const bahonarSchool = schoolBySlug.get('bahonar') || SCHOOLS_SEED.length && schoolBySlug.get(SCHOOLS_SEED[0].slug);
+    const demoSchool = schoolBySlug.get('demo-school');
+    const bahonarSchool = schoolBySlug.get('bahonar');
+    const yekebaghSchool = schoolBySlug.get('yekebagh');
 
     // 1b. Seed teachers (encrypted & hashed national IDs + scrypt password hash)
     const defaultTeacherPass = String(process.env.TEACHER_PASSCODE || 'demo-teacher-passcode');
@@ -611,18 +660,17 @@ function syncMultiSchoolPlatform() {
           t.phone || '',
           nidHash,
           nidEnc,
-          hashPassword(defaultTeacherPass),
-          JSON.stringify(t.school_slugs || ['bahonar', 'yekebagh']),
-          t.is_super_admin ? 1 : 0,
+          hashPassword(t.default_pass || defaultTeacherPass),
+          JSON.stringify(t.school_slugs || ['demo-school']),
+          t.is_super_admin || t.role === 'admin' ? 1 : 0,
           t.bio || '',
           now
         );
       } else if (!existingT.password_hash) {
-        db.prepare('UPDATE teachers SET password_hash = ? WHERE id = ?').run(hashPassword(defaultTeacherPass), existingT.id);
+        db.prepare('UPDATE teachers SET password_hash = ? WHERE id = ?').run(hashPassword(t.default_pass || defaultTeacherPass), existingT.id);
       }
     }
 
-    // Tag legacy sessions with school_id / grade / chapter_key when present
     if (bahonarSchool) {
       db.prepare(`
         UPDATE sessions
@@ -631,7 +679,7 @@ function syncMultiSchoolPlatform() {
       `).run(bahonarSchool.id);
     }
 
-    // 2. Upsert all 116 student_accounts with encrypted & hashed national IDs
+    // 2. Upsert student_accounts with encrypted & hashed national IDs
     const accountByKey = new Map();
     const insertAccount = db.prepare(`
       INSERT INTO student_accounts (school_id, class_code, grade, full_name, national_id_hash, national_id_enc, created_at)
@@ -661,94 +709,54 @@ function syncMultiSchoolPlatform() {
       accountByKey.set(`${st.class_code}|${normalizeName(st.full_name)}`, acc);
     }
 
-    // 3. Link existing students in Bahonar Ch.4 sessions to their student_accounts (preserving 100% of answers/uploads)
-    const legacySessions = db.prepare(`
-      SELECT id, class_code FROM sessions WHERE school_id = ? AND chapter_key = 'g7-ch4'
-    `).all(bahonarSchool.id);
-
-    for (const sess of legacySessions) {
-      const existingStudents = db.prepare('SELECT id, full_name, account_id FROM students WHERE session_id = ?').all(sess.id);
-      const linkedAccountIds = new Set();
-      for (const st of existingStudents) {
-        const key = `${sess.class_code}|${normalizeName(st.full_name)}`;
-        const acc = accountByKey.get(key);
-        if (acc) {
-          if (st.account_id !== acc.id) {
-            db.prepare('UPDATE students SET account_id = ? WHERE id = ?').run(acc.id, st.id);
-          }
-          linkedAccountIds.add(acc.id);
+    // 3. Seed demo sessions
+    const desiredSessions = [];
+    if (demoSchool) {
+      desiredSessions.push(
+        {
+          school_id: demoSchool.id,
+          class_code: '601',
+          grade: 6,
+          chapter_key: 'g6-ch4',
+          title: 'تمرین نمونه ریاضی ششم',
+          description: 'تمرین تعاملی نمونه ویژه پایه ششم.',
+        },
+        {
+          school_id: demoSchool.id,
+          class_code: '701',
+          grade: 7,
+          chapter_key: 'g7-ch5',
+          title: 'تمرین نمونه فصل ۵: شمارنده‌ها و اعداد اول (۱۶ سوال)',
+          description: 'تمرین تعاملی نمونه ویژه پایه هفتم.',
+        },
+        {
+          school_id: demoSchool.id,
+          class_code: '801',
+          grade: 8,
+          chapter_key: 'g8-ch4',
+          title: 'تمرین نمونه فصل ۴: جبر و معادله (۱۶ سوال)',
+          description: 'تمرین تعاملی نمونه ویژه پایه هشتم.',
+        },
+        {
+          school_id: demoSchool.id,
+          class_code: '901',
+          grade: 9,
+          chapter_key: 'g9-ch4',
+          title: 'تمرین نمونه فصل ۴: توان و ریشه (۱۶ سوال)',
+          description: 'تمرین تعاملی نمونه ویژه پایه نهم.',
         }
-      }
-      // Ensure any newly added student on the Bahonar sheet (e.g. امیرمحمد اسدخانی in 702) has a row in Ch.4 too
-      const classAccounts = db.prepare('SELECT * FROM student_accounts WHERE school_id = ? AND class_code = ?').all(bahonarSchool.id, sess.class_code);
-      for (const acc of classAccounts) {
-        if (!linkedAccountIds.has(acc.id)) {
-          const ins = db.prepare('INSERT INTO students (session_id, full_name, account_id) VALUES (?, ?, ?)').run(sess.id, acc.full_name, acc.id);
-          const newStudentId = Number(ins.lastInsertRowid);
-          // Copy a classmate's question set if session uses per-student questions
-          const sampleStudent = existingStudents[0];
-          if (sampleStudent) {
-            const sampleQs = db.prepare('SELECT sort_order, type, prompt, options_json, correct_option, correct_answer, hint, diagram_json FROM questions WHERE session_id = ? AND target_student_id = ? ORDER BY sort_order, id').all(sess.id, sampleStudent.id);
-            const insQ = db.prepare('INSERT INTO questions (session_id, target_student_id, sort_order, type, prompt, options_json, correct_option, correct_answer, hint, diagram_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)');
-            for (const q of sampleQs) {
-              insQ.run(sess.id, newStudentId, q.sort_order, q.type, q.prompt, q.options_json, q.correct_option, q.correct_answer, q.hint || '', q.diagram_json || '');
-            }
-          }
-        }
-      }
+      );
     }
-
-    // 4. Ensure new chapter sessions exist for Yekeh-Bagh (7, 8, 9) and Bahonar (7 Ch.5)
-    const desiredSessions = [
-      {
-        school_id: yekebaghSchool.id,
-        class_code: 'YB-701',
-        grade: 7,
-        chapter_key: 'g7-ch5',
-        title: 'تمرین فصل ۵: شمارنده‌ها و اعداد اول — هفتم یکه‌باغ (۱۶ سوال)',
-        description: 'تمرین اختصاصی فصل ۵ ریاضی هفتم (عدد اول، تجزیه درختی، ب.م.م و ک.م.م) ویژه دانش‌آموزان پایه هفتم دبیرستان یکه‌باغ.',
-      },
-      {
-        school_id: yekebaghSchool.id,
-        class_code: 'YB-801',
-        grade: 8,
-        chapter_key: 'g8-ch4',
-        title: 'تمرین فصل ۴: جبر و معادله (کل فصل) — هشتم یکه‌باغ (۱۶ سوال)',
-        description: 'تمرین اختصاصی کل فصل ۴ ریاضی هشتم (ساده‌سازی، مقدار عددی، تجزیه و حل معادله) ویژه دانش‌آموزان پایه هشتم دبیرستان یکه‌باغ.',
-      },
-      {
-        school_id: yekebaghSchool.id,
-        class_code: 'YB-901',
-        grade: 9,
-        chapter_key: 'g9-ch4',
-        title: 'تمرین فصل ۴: توان و ریشه (کل فصل) — نهم یکه‌باغ (۱۶ سوال)',
-        description: 'تمرین اختصاصی کل فصل ۴ ریاضی نهم (توان صحیح، نماد علمی، ریشه‌گیری و رادیکال‌ها) ویژه دانش‌آموزان پایه نهم دبیرستان یکه‌باغ.',
-      },
-      {
+    if (yekebaghSchool && bahonarSchool) {
+      desiredSessions.push({
         school_id: bahonarSchool.id,
         class_code: '701',
         grade: 7,
         chapter_key: 'g7-ch5',
-        title: 'تمرین فصل ۵: شمارنده‌ها و اعداد اول — کلاس ۷۰۱ (۱۶ سوال)',
-        description: 'تمرین اختصاصی فصل ۵ ریاضی هفتم ویژه کلاس ۷۰۱ دبیرستان شهید باهنر.',
-      },
-      {
-        school_id: bahonarSchool.id,
-        class_code: '702',
-        grade: 7,
-        chapter_key: 'g7-ch5',
-        title: 'تمرین فصل ۵: شمارنده‌ها و اعداد اول — کلاس ۷۰۲ (۱۶ سوال)',
-        description: 'تمرین اختصاصی فصل ۵ ریاضی هفتم ویژه کلاس ۷۰۲ دبیرستان شهید باهنر.',
-      },
-      {
-        school_id: bahonarSchool.id,
-        class_code: '703',
-        grade: 7,
-        chapter_key: 'g7-ch5',
-        title: 'تمرین فصل ۵: شمارنده‌ها و اعداد اول — کلاس ۷۰۳ (۱۶ سوال)',
-        description: 'تمرین اختصاصی فصل ۵ ریاضی هفتم ویژه کلاس ۷۰۳ دبیرستان شهید باهنر.',
-      },
-    ];
+        title: 'تمرین فصل ۵',
+        description: 'تمرین هفتم',
+      });
+    }
 
     const insertSession = db.prepare(`
       INSERT INTO sessions (school_id, class_code, grade, chapter_key, title, description, duration_minutes, is_active, created_at, mode)

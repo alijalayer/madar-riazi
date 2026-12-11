@@ -1,6 +1,6 @@
 {
   "name": "class-exercise-portal",
-  "version": "1.0.0",
+  "version": "3.5.0",
   "description": "Iran-friendly classroom exercise portal with anti-double-entry locks and client-side sheet compression",
   "main": "server.js",
   "scripts": {

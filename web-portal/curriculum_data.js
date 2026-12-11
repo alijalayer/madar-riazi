@@ -906,11 +906,17 @@ const G7_CH4_SERVER = {
   descriptivePractice: []
 };
 
+const CHAPTERS_G6_MATH_SCI = require('./chapters_g6_math_sci');
+const CHAPTERS_G6_FA_NEG = require('./chapters_g6_fa_neg');
+const CHAPTERS_G6_SOC = require('./chapters_g6_soc');
 const CHAPTERS_G7 = require('./chapters_g7');
 const CHAPTERS_G8 = require('./chapters_g8');
 const CHAPTERS_G9 = require('./chapters_g9');
 
 const ALL_MERGED = {
+  ...CHAPTERS_G6_MATH_SCI,
+  ...CHAPTERS_G6_FA_NEG,
+  ...CHAPTERS_G6_SOC,
   ...CHAPTERS_G7,
   'g7-ch4': G7_CH4_SERVER,
   'g7-ch5': CHAPTERS_CATALOG['g7-ch5'],
@@ -920,13 +926,17 @@ const ALL_MERGED = {
   'g9-ch4': CHAPTERS_CATALOG['g9-ch4'],
 };
 
+const SUBJECT_ORDER = { math: 0, science6: 1, farsi6: 2, negaresh6: 3, social6: 4 };
 const SORTED_CATALOG = {};
 for (const k of Object.keys(ALL_MERGED).sort((a, b) => {
   const ca = ALL_MERGED[a], cb = ALL_MERGED[b];
+  const sa = SUBJECT_ORDER[ca.subject || 'math'] ?? 99;
+  const sb = SUBJECT_ORDER[cb.subject || 'math'] ?? 99;
+  if (sa !== sb) return sa - sb;
   if (ca.grade !== cb.grade) return ca.grade - cb.grade;
   return ca.chapterNum - cb.chapterNum;
 })) {
-  SORTED_CATALOG[k] = ALL_MERGED[k];
+  SORTED_CATALOG[k] = { ...ALL_MERGED[k], subject: ALL_MERGED[k].subject || 'math' };
 }
 
 module.exports = {
