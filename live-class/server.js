@@ -188,20 +188,43 @@ function getPersianHttpError(status) {
 }
 
 const WB_ALLOWED_OBJECT_TYPES = new Set([
+  // Elementary & Counting (11)
+  'clock',
+  'abacus',
+  'place',
+  'tenframe',
+  'base10',
+  'timeschart',
+  'money',
+  'jug',
+  'pizza',
+  'chocolate',
+  'basket',
+  // Geometry & Measurement (7)
   'ruler',
   'protractor',
   'compass',
   'axis',
+  'angle',
+  'geoboard',
+  'symmetry',
+  // Math, Fractions & Stats (10)
   'fraction_bar',
   'fraction_circle',
+  'fraction_grid',
   'hundred_grid',
+  'number_line',
+  'bargraph',
   'balance',
   'thermo',
   'dice',
   'coin',
+  // Classroom Management (5)
   'sticky',
   'timer',
   'cover',
+  'table',
+  'spotlight',
 ]);
 
 function clampNum(val, min, max, fallback) {
@@ -280,6 +303,127 @@ function sanitizeWbObjectData(type, raw) {
       return {
         revealed: Boolean(d.revealed),
         label: String(d.label ?? 'پاسخ مخفی').slice(0, 80),
+      };
+    case 'clock':
+      return {
+        hour: Math.round(clampNum(d.hour, 0, 23, 9)),
+        minute: Math.round(clampNum(d.minute, 0, 59, 15)),
+        showDigital: d.showDigital !== false,
+      };
+    case 'abacus': {
+      const src = Array.isArray(d.rods) ? d.rods : [0, 2, 3, 5];
+      const rods = [0, 1, 2, 3].map((i) => Math.round(clampNum(src[i], 0, 9, [0, 2, 3, 5][i])));
+      return { rods };
+    }
+    case 'place': {
+      const mode = d.mode === 'dec' ? 'dec' : 'int';
+      const src = Array.isArray(d.cols) ? d.cols : [1, 2, 3, 4];
+      const cols = [0, 1, 2, 3].map((i) => Math.round(clampNum(src[i], 0, 9, [1, 2, 3, 4][i])));
+      return { mode, cols };
+    }
+    case 'tenframe': {
+      const src = Array.isArray(d.cells) ? d.cells : [1, 1, 1, 1, 1, 1, 2, 2, 0, 0];
+      const cells = Array.from({ length: 10 }, (_, i) => {
+        const v = Math.trunc(Number(src[i]));
+        return v === 1 || v === 2 ? v : 0;
+      });
+      return { cells };
+    }
+    case 'base10':
+      return {
+        hundreds: Math.round(clampNum(d.hundreds, 0, 9, 1)),
+        tens: Math.round(clampNum(d.tens, 0, 9, 3)),
+        ones: Math.round(clampNum(d.ones, 0, 9, 4)),
+      };
+    case 'timeschart':
+      return {
+        selR: Math.round(clampNum(d.selR, 0, 10, 4)),
+        selC: Math.round(clampNum(d.selC, 0, 10, 6)),
+        hideValues: Boolean(d.hideValues),
+      };
+    case 'money': {
+      const src = d.counts && typeof d.counts === 'object' ? d.counts : {};
+      const denoms = ['1000', '2000', '5000', '10000', '50000', '100000'];
+      const counts = {};
+      for (const k of denoms) counts[k] = Math.round(clampNum(src[k], 0, 20, k === '10000' || k === '5000' ? 1 : 0));
+      return { counts };
+    }
+    case 'jug':
+      return { ml: Math.round(clampNum(d.ml, 0, 1000, 400)) };
+    case 'pizza': {
+      const slices = Math.round(clampNum(d.slices, 2, 12, 8));
+      const eaten = Array.isArray(d.eaten)
+        ? Array.from(new Set(d.eaten.map((n) => Math.trunc(Number(n))).filter((n) => Number.isInteger(n) && n >= 0 && n < slices))).slice(0, 12)
+        : [];
+      return { slices, eaten };
+    }
+    case 'chocolate': {
+      const rows = Math.round(clampNum(d.rows, 2, 5, 3));
+      const cols = Math.round(clampNum(d.cols, 2, 6, 4));
+      const total = rows * cols;
+      const filled = Array.isArray(d.filled)
+        ? Array.from(new Set(d.filled.map((n) => Math.trunc(Number(n))).filter((n) => Number.isInteger(n) && n >= 0 && n < total))).slice(0, 30)
+        : [];
+      return { rows, cols, filled };
+    }
+    case 'basket': {
+      const allowedItems = new Set(['apple', 'cookie', 'star', 'balloon']);
+      return {
+        item: allowedItems.has(d.item) ? d.item : 'apple',
+        count: Math.round(clampNum(d.count, 0, 24, 6)),
+      };
+    }
+    case 'fraction_grid': {
+      const rows = Math.round(clampNum(d.rows, 2, 6, 3));
+      const cols = Math.round(clampNum(d.cols, 2, 6, 4));
+      const total = rows * cols;
+      const filled = Array.isArray(d.filled)
+        ? Array.from(new Set(d.filled.map((n) => Math.trunc(Number(n))).filter((n) => Number.isInteger(n) && n >= 0 && n < total))).slice(0, 36)
+        : [];
+      return { rows, cols, filled };
+    }
+    case 'number_line': {
+      const min = Math.round(clampNum(d.min, -10, 10, 0));
+      const max = Math.round(clampNum(d.max, min + 5, 20, 10));
+      const start = Math.round(clampNum(d.start, min, max, Math.max(min, Math.min(max, 2))));
+      const jumps = Array.isArray(d.jumps)
+        ? d.jumps.map((n) => Math.round(clampNum(n, -5, 5, 0))).filter((n) => n !== 0).slice(0, 8)
+        : [3, 2];
+      return { min, max, start, jumps };
+    }
+    case 'bargraph': {
+      const srcBars = Array.isArray(d.bars) ? d.bars : [4, 7, 5, 8];
+      const srcLabels = Array.isArray(d.labels) ? d.labels : ['الف', 'ب', 'پ', 'ت'];
+      const bars = [0, 1, 2, 3].map((i) => Math.round(clampNum(srcBars[i], 0, 10, [4, 7, 5, 8][i])));
+      const labels = [0, 1, 2, 3].map((i) => String(srcLabels[i] ?? ['الف', 'ب', 'پ', 'ت'][i]).slice(0, 12));
+      return { bars, labels };
+    }
+    case 'angle':
+      return { deg: Math.round(clampNum(d.deg, 5, 355, 60)) };
+    case 'geoboard': {
+      const points = Array.isArray(d.points)
+        ? d.points.map((n) => Math.trunc(Number(n))).filter((n) => Number.isInteger(n) && n >= 0 && n < 25).slice(0, 16)
+        : [6, 8, 18, 16];
+      return { points };
+    }
+    case 'symmetry': {
+      const cells = Array.isArray(d.cells)
+        ? Array.from(new Set(d.cells.map((n) => Math.trunc(Number(n))).filter((n) => Number.isInteger(n) && n >= 0 && n < 18))).slice(0, 18)
+        : [1, 4, 7, 10, 14];
+      return { cells, showMirror: d.showMirror !== false };
+    }
+    case 'table': {
+      const rows = Math.round(clampNum(d.rows, 2, 5, 3));
+      const cols = Math.round(clampNum(d.cols, 2, 5, 3));
+      const total = rows * cols;
+      const src = Array.isArray(d.cells) ? d.cells : [];
+      const cells = Array.from({ length: total }, (_, i) => String(src[i] ?? '').slice(0, 32));
+      return { rows, cols, cells };
+    }
+    case 'spotlight':
+      return {
+        shape: d.shape === 'rect' ? 'rect' : 'circle',
+        dim: d.dim !== false,
       };
     default:
       return {};
