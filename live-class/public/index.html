@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#4f46e5" />
   <title>مدار ریاضی | کلاس زنده و تخته سفید</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M16 6a3.5 3.5 0 0 0-3.5 3.5v6.5a3.5 3.5 0 0 0 7 0V9.5A3.5 3.5 0 0 0 16 6Z' fill='%23ffffff'/%3E%3Cpath d='M22 15v1a6 6 0 0 1-12 0v-1M16 22v4M12.5 26h7' stroke='%23e0e7ff' stroke-width='2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/styles.css?v=9" />
+  <link rel="stylesheet" href="/styles.css?v=10" />
   <link rel="stylesheet" href="/whiteboard.css?v=5" />
 </head>
 <body>
@@ -380,6 +380,14 @@
                 </div>
                 <ul id="hand-queue-list" class="participant-list"></ul>
               </div>
+              <div id="ac-multi-mute-bar" class="ac-multi-mute-bar hidden">
+                <span id="ac-multi-mute-count" class="ac-multi-count">۰ نفر انتخاب‌شده</span>
+                <div class="ac-multi-mute-actions">
+                  <button type="button" id="ac-mute-selected-btn" class="wb-btn wb-btn-danger" title="قطع میکروفون دانش‌آموزان انتخاب‌شده">🔇 میوت انتخاب‌شده‌ها</button>
+                  <button type="button" id="ac-unmute-selected-btn" class="wb-btn wb-btn-primary" title="اجازه صحبت به دانش‌آموزان انتخاب‌شده">🎙️ اجازه صحبت</button>
+                  <button type="button" id="ac-clear-select-btn" class="wb-btn" title="لغو انتخاب همه">✕</button>
+                </div>
+              </div>
               <ul id="participants-list" class="participant-list"></ul>
             </div>
 
@@ -488,7 +496,7 @@
   <script src="/vendor/livekit-client.umd.min.js?v=1"></script>
   <script src="/whiteboard.js?v=6"></script>
   <script src="/stage_annotator.js?v=1"></script>
-  <script src="/app.js?v=12"></script>
+  <script src="/app.js?v=13"></script>
   <script src="/adobe_pods.js?v=9"></script>
 </body>
 </html>

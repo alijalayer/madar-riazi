@@ -1345,6 +1345,39 @@ textarea {
   box-shadow: 0 0 0 2px #4f46e5;
   transform: scale(1.1);
 }
+.ac-multi-mute-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  border-radius: 12px;
+  background: #eef2ff;
+  border: 1px solid #c7d2fe;
+}
+.ac-multi-count {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: #3730a3;
+}
+.ac-multi-mute-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ac-stu-check {
+  width: 17px;
+  height: 17px;
+  accent-color: #4f46e5;
+  cursor: pointer;
+  flex-shrink: 0;
+  margin: 0;
+}
+.participant-row.is-selected {
+  border-color: #6366f1;
+  background: #eef2ff;
+}
 .ac-files-list {
   display: flex;
   flex-direction: column;

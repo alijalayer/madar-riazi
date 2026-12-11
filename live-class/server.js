@@ -1302,10 +1302,8 @@ async function handleApi(req, res, urlObj) {
     }
     const canPublish = Boolean(typeof body.canPublish === 'boolean' ? body.canPublish : body.allow);
     target.canPublish = canPublish;
-    if (canPublish) {
-      target.handRaised = false;
-      target.handRaisedAt = null;
-    }
+    target.handRaised = false;
+    target.handRaisedAt = null;
     target.lastSeenAt = Date.now();
 
     const lk = await syncParticipantPermissionWithLiveKit(room, targetIdentity, canPublish);
@@ -1315,6 +1313,36 @@ async function handleApi(req, res, urlObj) {
       canPublish,
       livekitSynced: lk.synced,
       livekitWarning: lk.warning,
+      state: getRoomStateSnapshot(room, claims.identity),
+    });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/teacher/mute-selected') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
+    const body = await readJsonBody(req);
+    const rawIds = Array.isArray(body.identities) ? body.identities : [];
+    const canPublish = Boolean(body.canPublish === true);
+    const uniqueIds = Array.from(new Set(rawIds.map((x) => String(x || '').trim()).filter(Boolean))).slice(0, 120);
+    if (!uniqueIds.length) {
+      return sendJson(res, 400, { ok: false, error: 'ظ„ط·ظپط§ظ‹ ط­ط¯ط§ظ‚ظ„ غŒع© ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط² ط±ط§ ط§ظ†طھط®ط§ط¨ ع©ظ†غŒط¯.' });
+    }
+    let updatedCount = 0;
+    for (const targetId of uniqueIds) {
+      const target = room.participants.get(targetId);
+      if (!target || target.role === 'teacher') continue;
+      target.canPublish = canPublish;
+      target.handRaised = false;
+      target.handRaisedAt = null;
+      target.lastSeenAt = Date.now();
+      await syncParticipantPermissionWithLiveKit(room, targetId, canPublish);
+      updatedCount += 1;
+    }
+    return sendJson(res, 200, {
+      ok: true,
+      updatedCount,
+      canPublish,
       state: getRoomStateSnapshot(room, claims.identity),
     });
   }

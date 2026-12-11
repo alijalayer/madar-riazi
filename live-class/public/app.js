@@ -54,6 +54,11 @@
     handQueueCount: document.getElementById('hand-queue-count'),
     handQueueList: document.getElementById('hand-queue-list'),
     participantsList: document.getElementById('participants-list'),
+    multiMuteBar: document.getElementById('ac-multi-mute-bar'),
+    multiMuteCount: document.getElementById('ac-multi-mute-count'),
+    muteSelectedBtn: document.getElementById('ac-mute-selected-btn'),
+    unmuteSelectedBtn: document.getElementById('ac-unmute-selected-btn'),
+    clearSelectBtn: document.getElementById('ac-clear-select-btn'),
     rosterTotalBadge: document.getElementById('roster-total-badge'),
     remoteAudioContainer: document.getElementById('remote-audio-container'),
   };
@@ -63,6 +68,7 @@
     room: null,
     isJoining: false,
     pendingSsoToken: '',
+    selectedStudentIds: new Set(),
     pendingStudentSso: '',
     micEnabled: false,
     micBusy: false,
@@ -409,8 +415,26 @@
     const li = document.createElement('li');
     const isSelf = state.session && p.identity === state.session.identity;
     const isSpeaking = state.activeSpeakerIdentities.has(p.identity);
-    li.className = `participant-row${isSpeaking ? ' is-speaking' : ''}`;
+    const isSelectable = state.session?.role === 'teacher' && p.role !== 'teacher' && !showHandOnly;
+    const isChecked = isSelectable && state.selectedStudentIds.has(p.identity);
+    li.className = `participant-row${isSpeaking ? ' is-speaking' : ''}${isChecked ? ' is-selected' : ''}`;
     li.dataset.identity = p.identity;
+
+    if (isSelectable) {
+      const cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.className = 'ac-stu-check';
+      cb.checked = isChecked;
+      cb.title = `انتخاب ${p.name} برای میوت یا اجازه صحبت گروهی`;
+      cb.setAttribute('aria-label', `انتخاب ${p.name}`);
+      cb.addEventListener('change', () => {
+        if (cb.checked) state.selectedStudentIds.add(p.identity);
+        else state.selectedStudentIds.delete(p.identity);
+        li.classList.toggle('is-selected', cb.checked);
+        updateMultiMuteBar();
+      });
+      li.appendChild(cb);
+    }
 
     const info = document.createElement('div');
     info.className = 'participant-info';
@@ -503,15 +527,21 @@
     }
 
     if (participants.length === 0) {
+      state.selectedStudentIds.clear();
       const empty = document.createElement('li');
       empty.className = 'empty-roster';
       empty.textContent = 'هنوز شرکت‌کننده‌ای در اتاق ثبت نشده است.';
       els.participantsList.replaceChildren(empty);
     } else {
+      const activeIds = new Set(participants.filter((p) => p.role !== 'teacher').map((p) => p.identity));
+      for (const sid of Array.from(state.selectedStudentIds)) {
+        if (!activeIds.has(sid)) state.selectedStudentIds.delete(sid);
+      }
       els.participantsList.replaceChildren(
         ...participants.map((p) => createParticipantRow(p))
       );
     }
+    updateMultiMuteBar();
     if (window.AdobePods) window.AdobePods.onState(state.serverState);
     if (window.StageAnnotator) window.StageAnnotator.onState(state.serverState);
 
@@ -609,6 +639,45 @@
     }
   }
 
+  function updateMultiMuteBar() {
+    if (!els.multiMuteBar) return;
+    const isTeacher = state.session?.role === 'teacher';
+    const count = isTeacher ? state.selectedStudentIds.size : 0;
+    els.multiMuteBar.classList.toggle('hidden', count === 0);
+    if (els.multiMuteCount) {
+      els.multiMuteCount.textContent = `${toFaDigits(count)} نفر انتخاب‌شده`;
+    }
+  }
+
+  async function applySelectedStudentsPermission(canPublish) {
+    const identities = Array.from(state.selectedStudentIds);
+    if (!identities.length) return;
+    if (els.muteSelectedBtn) els.muteSelectedBtn.disabled = true;
+    if (els.unmuteSelectedBtn) els.unmuteSelectedBtn.disabled = true;
+    try {
+      const result = await apiJson('/api/teacher/mute-selected', {
+        method: 'POST',
+        body: { identities, canPublish },
+      });
+      state.selectedStudentIds.clear();
+      state.serverState = result.state;
+      renderRoster();
+      broadcastStateSync();
+      const n = toFaDigits(result.updatedCount || identities.length);
+      showRoomNotice(
+        canPublish
+          ? `اجازه صحبت برای ${n} دانش‌آموز انتخاب‌شده فعال شد.`
+          : `میکروفون ${n} دانش‌آموز انتخاب‌شده قطع شد.`,
+        3500
+      );
+    } catch (err) {
+      showRoomNotice(toPersianError(err, 'تغییر وضعیت میکروفون افراد انتخاب‌شده انجام نشد.'), 4500);
+    } finally {
+      if (els.muteSelectedBtn) els.muteSelectedBtn.disabled = false;
+      if (els.unmuteSelectedBtn) els.unmuteSelectedBtn.disabled = false;
+    }
+  }
+
   async function muteAllStudents() {
     els.muteAllBtn.disabled = true;
     try {
@@ -687,6 +756,8 @@
     state.micEnabled = false;
     state.micBusy = false;
     state.activeSpeakerIdentities.clear();
+    state.selectedStudentIds.clear();
+    updateMultiMuteBar();
 
     if (prevRoom) {
       try {
@@ -1016,6 +1087,12 @@
   });
 
   els.muteAllBtn.addEventListener('click', muteAllStudents);
+  els.muteSelectedBtn?.addEventListener('click', () => applySelectedStudentsPermission(false));
+  els.unmuteSelectedBtn?.addEventListener('click', () => applySelectedStudentsPermission(true));
+  els.clearSelectBtn?.addEventListener('click', () => {
+    state.selectedStudentIds.clear();
+    renderRoster();
+  });
 
   els.raiseHandBtn.addEventListener('click', toggleRaiseHand);
 
