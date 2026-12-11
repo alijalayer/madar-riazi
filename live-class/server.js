@@ -1,4 +1,4 @@
-﻿'use strict';
+'use strict';
 
 const http = require('node:http');
 const fs = require('node:fs');
@@ -164,26 +164,163 @@ function clearJoinFailures(ip) {
 
 function toAsciiDigits(str) {
   return String(str ?? '')
-    .replace(/[غ°-غ¹]/g, (d) => String(d.charCodeAt(0) - 1776))
-    .replace(/[ظ -ظ©]/g, (d) => String(d.charCodeAt(0) - 1632));
+    .replace(/[۰-۹]/g, (d) => String(d.charCodeAt(0) - 1776))
+    .replace(/[٠-٩]/g, (d) => String(d.charCodeAt(0) - 1632));
 }
 
 function getPersianHttpError(status) {
   switch (status) {
     case 400:
-      return 'ط¯ط±ط®ظˆط§ط³طھ ط§ط±ط³ط§ظ„غŒ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھط› ظ„ط·ظپط§ظ‹ ط§ط·ظ„ط§ط¹ط§طھ ط±ط§ ط¨ط±ط±ط³غŒ ع©ظ†غŒط¯.';
+      return 'درخواست ارسالی نامعتبر است؛ لطفاً اطلاعات را بررسی کنید.';
     case 401:
-      return 'ظ†ط´ط³طھ ط´ظ…ط§ ظ…ظ†ظ‚ط¶غŒ ط´ط¯ظ‡ ط§ط³طھط› ظ„ط·ظپط§ظ‹ ط¯ظˆط¨ط§ط±ظ‡ ظˆط§ط±ط¯ ط´ظˆغŒط¯.';
+      return 'نشست شما منقضی شده است؛ لطفاً دوباره وارد شوید.';
     case 403:
-      return 'ط¯ط³طھط±ط³غŒ ظ…ط¬ط§ط² ظ†غŒط³طھ.';
+      return 'دسترسی مجاز نیست.';
     case 404:
-      return 'طµظپط­ظ‡ غŒط§ ظ…ط³غŒط± ط¯ط±ط®ظˆط§ط³طھغŒ غŒط§ظپطھ ظ†ط´ط¯.';
+      return 'صفحه یا مسیر درخواستی یافت نشد.';
     case 405:
-      return 'ط±ظˆط´ ط§ط±ط³ط§ظ„ ط¯ط±ط®ظˆط§ط³طھ ظ…ط¬ط§ط² ظ†غŒط³طھ.';
+      return 'روش ارسال درخواست مجاز نیست.';
     case 413:
-      return 'ط­ط¬ظ… ظپط§غŒظ„ غŒط§ ط¯ط§ط¯ظ‡ ط§ط±ط³ط§ظ„غŒ ط¨غŒط´ ط§ط² ط­ط¯ ظ…ط¬ط§ط² ط§ط³طھ.';
+      return 'حجم فایل یا داده ارسالی بیش از حد مجاز است.';
     default:
-      return 'ط®ط·ط§غŒ ط¯ط§ط®ظ„غŒ ط³ط±ظˆط± ط±ط® ط¯ط§ط¯ط› ظ„ط·ظپط§ظ‹ ط¯ظˆط¨ط§ط±ظ‡ طھظ„ط§ط´ ع©ظ†غŒط¯.';
+      return 'خطای داخلی سرور رخ داد؛ لطفاً دوباره تلاش کنید.';
+  }
+}
+
+const WB_ALLOWED_OBJECT_TYPES = new Set([
+  'ruler',
+  'protractor',
+  'compass',
+  'axis',
+  'fraction_bar',
+  'fraction_circle',
+  'hundred_grid',
+  'balance',
+  'thermo',
+  'dice',
+  'coin',
+  'sticky',
+  'timer',
+  'cover',
+]);
+
+function clampNum(val, min, max, fallback) {
+  const n = Number(val);
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(min, Math.min(max, n));
+}
+
+function sanitizeWbObjectData(type, raw) {
+  const d = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  switch (type) {
+    case 'ruler':
+      return { lengthCm: Math.round(clampNum(d.lengthCm, 5, 30, 15)) };
+    case 'protractor':
+      return { angle: Math.round(clampNum(d.angle, 0, 180, 45)) };
+    case 'compass':
+      return { r: Number(clampNum(d.r, 0.04, 0.45, 0.14).toFixed(4)) };
+    case 'axis': {
+      const min = Math.round(clampNum(d.min, -50, 40, -5));
+      const max = Math.round(clampNum(d.max, min + 2, 50, 5));
+      const step = clampNum(d.step, 0.5, 10, 1);
+      const marks = Array.isArray(d.marks)
+        ? Array.from(new Set(d.marks.map(Number).filter((n) => Number.isFinite(n) && n >= min && n <= max))).slice(0, 40)
+        : [];
+      return { min, max, step, marks };
+    }
+    case 'fraction_bar':
+    case 'fraction_circle': {
+      const parts = Math.round(clampNum(d.parts, 2, 12, 4));
+      const filled = Array.isArray(d.filled)
+        ? Array.from(new Set(d.filled.map((n) => Math.trunc(Number(n))).filter((n) => Number.isInteger(n) && n >= 0 && n < parts))).slice(0, 12)
+        : [];
+      return { parts, filled };
+    }
+    case 'hundred_grid': {
+      const filled = Array.isArray(d.filled)
+        ? Array.from(new Set(d.filled.map((n) => Math.trunc(Number(n))).filter((n) => Number.isInteger(n) && n >= 0 && n < 100))).slice(0, 100)
+        : [];
+      return { filled };
+    }
+    case 'balance':
+      return {
+        leftX: Math.round(clampNum(d.leftX, 0, 9, 1)),
+        leftC: Math.round(clampNum(d.leftC, 0, 15, 2)),
+        rightX: Math.round(clampNum(d.rightX, 0, 9, 0)),
+        rightC: Math.round(clampNum(d.rightC, 0, 15, 5)),
+      };
+    case 'thermo':
+      return { value: Math.round(clampNum(d.value, -20, 50, 12)) };
+    case 'dice':
+      return {
+        value: Math.round(clampNum(d.value, 1, 6, 4)),
+        rolls: Math.round(clampNum(d.rolls, 0, 9999, 1)),
+      };
+    case 'coin':
+      return {
+        side: d.side === 'tails' ? 'tails' : 'heads',
+        heads: Math.round(clampNum(d.heads, 0, 9999, 1)),
+        tails: Math.round(clampNum(d.tails, 0, 9999, 0)),
+      };
+    case 'sticky': {
+      const allowedThemes = new Set(['amber', 'indigo', 'emerald', 'rose']);
+      return {
+        text: String(d.text ?? '').slice(0, 280),
+        theme: allowedThemes.has(d.theme) ? d.theme : 'amber',
+      };
+    }
+    case 'timer': {
+      const durationSec = Math.round(clampNum(d.durationSec, 10, 3600, 180));
+      const remainingSec = Math.round(clampNum(d.remainingSec, 0, 3600, durationSec));
+      const running = Boolean(d.running);
+      const startedAt = running && Number.isFinite(Number(d.startedAt)) ? Math.trunc(Number(d.startedAt)) : null;
+      return { durationSec, remainingSec, running, startedAt };
+    }
+    case 'cover':
+      return {
+        revealed: Boolean(d.revealed),
+        label: String(d.label ?? 'پاسخ مخفی').slice(0, 80),
+      };
+    default:
+      return {};
+  }
+}
+
+function sanitizeWbObject(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const id = String(raw.id || '').trim().slice(0, 48);
+  const type = String(raw.type || '').trim();
+  if (!id || !WB_ALLOWED_OBJECT_TYPES.has(type)) return null;
+  const rotRaw = Number(raw.rot);
+  const rot = Number.isFinite(rotRaw) ? Math.round(((rotRaw % 360) + 360) % 360) : 0;
+  return {
+    id,
+    type,
+    x: Number(clampNum(raw.x, -0.25, 1.05, 0.25).toFixed(4)),
+    y: Number(clampNum(raw.y, -0.25, 1.05, 0.2).toFixed(4)),
+    w: Number(clampNum(raw.w, 0.08, 0.98, 0.32).toFixed(4)),
+    h: Number(clampNum(raw.h, 0.08, 0.98, 0.22).toFixed(4)),
+    rot,
+    locked: Boolean(raw.locked),
+    z: Math.round(clampNum(raw.z, 1, 1000, 1)),
+    data: sanitizeWbObjectData(type, raw.data),
+  };
+}
+
+function applyWbObjectPatch(target, patch) {
+  if (!target || !patch || typeof patch !== 'object') return;
+  if (patch.x !== undefined) target.x = Number(clampNum(patch.x, -0.25, 1.05, target.x).toFixed(4));
+  if (patch.y !== undefined) target.y = Number(clampNum(patch.y, -0.25, 1.05, target.y).toFixed(4));
+  if (patch.w !== undefined) target.w = Number(clampNum(patch.w, 0.08, 0.98, target.w).toFixed(4));
+  if (patch.h !== undefined) target.h = Number(clampNum(patch.h, 0.08, 0.98, target.h).toFixed(4));
+  if (patch.rot !== undefined) {
+    const rotRaw = Number(patch.rot);
+    if (Number.isFinite(rotRaw)) target.rot = Math.round(((rotRaw % 360) + 360) % 360);
+  }
+  if (patch.locked !== undefined) target.locked = Boolean(patch.locked);
+  if (patch.z !== undefined) target.z = Math.round(clampNum(patch.z, 1, 1000, target.z || 1));
+  if (patch.data && typeof patch.data === 'object' && !Array.isArray(patch.data)) {
+    target.data = sanitizeWbObjectData(target.type, { ...(target.data || {}), ...patch.data });
   }
 }
 
@@ -219,7 +356,7 @@ function getOrCreateRoom(roomId, meta = {}) {
         stageAnnotations: { screen: [], doc: [] },
       },
       whiteboardState: {
-        pages: [{ id: 1, bg: 'grid', strokes: [] }],
+        pages: [{ id: 1, bg: 'grid', strokes: [], objects: [] }],
         currentPage: 0,
         allowStudentDraw: false,
         version: 1,
@@ -308,7 +445,7 @@ async function verifyPortalTeacher(code, passcode, clientIp) {
       signal: AbortSignal.timeout(4000),
     });
     const d = await r.json().catch(() => null);
-    if (!r.ok) return { error: d?.error || 'ع©ط¯ ظ…ظ„غŒ غŒط§ ط±ظ…ط² ط¹ط¨ظˆط± ظ…ط¹ظ„ظ… ظ†ط§ط¯ط±ط³طھ ط§ط³طھ.', status: r.status };
+    if (!r.ok) return { error: d?.error || 'کد ملی یا رمز عبور معلم نادرست است.', status: r.status };
     return d && d.ok && d.teacher ? { teacher: d.teacher, rooms: d.rooms || [] } : null;
   } catch {
     return null;
@@ -615,7 +752,7 @@ function readJsonBody(req) {
     req.on('data', (chunk) => {
       total += chunk.length;
       if (total > MAX_BODY_BYTES) {
-        const err = new Error('ط­ط¬ظ… ظپط§غŒظ„ غŒط§ ط¯ط§ط¯ظ‡ ط§ط±ط³ط§ظ„غŒ ط¨غŒط´ ط§ط² ط­ط¯ ظ…ط¬ط§ط² ط§ط³طھ.');
+        const err = new Error('حجم فایل یا داده ارسالی بیش از حد مجاز است.');
         err.statusCode = 413;
         err.publicError = true;
         reject(err);
@@ -633,7 +770,7 @@ function readJsonBody(req) {
       try {
         const parsed = JSON.parse(raw);
         if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-          const err = new Error('ظ‚ط§ظ„ط¨ ط§ط·ظ„ط§ط¹ط§طھ ط§ط±ط³ط§ظ„غŒ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھ.');
+          const err = new Error('قالب اطلاعات ارسالی نامعتبر است.');
           err.statusCode = 400;
           err.publicError = true;
           reject(err);
@@ -641,7 +778,7 @@ function readJsonBody(req) {
         }
         resolve(parsed);
       } catch {
-        const err = new Error('ظ‚ط§ظ„ط¨ ط§ط·ظ„ط§ط¹ط§طھ ط§ط±ط³ط§ظ„غŒ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھط› ظ„ط·ظپط§ظ‹ ط¯ظˆط¨ط§ط±ظ‡ طھظ„ط§ط´ ع©ظ†غŒط¯.');
+        const err = new Error('قالب اطلاعات ارسالی نامعتبر است؛ لطفاً دوباره تلاش کنید.');
         err.statusCode = 400;
         err.publicError = true;
         reject(err);
@@ -671,21 +808,21 @@ function extractSessionToken(req, urlObj = null, bodyToken = '') {
 function authenticateRoomSession(req, res, { urlObj = null, bodyToken = '', requireTeacher = false, allowKickedState = false } = {}) {
   const token = extractSessionToken(req, urlObj, bodyToken);
   if (!token) {
-    sendJson(res, 401, { ok: false, error: 'ظ†ط´ط³طھ ط´ظ…ط§ ظ…ط¹طھط¨ط± ظ†غŒط³طھط› ظ„ط·ظپط§ظ‹ ظˆط§ط±ط¯ ع©ظ„ط§ط³ ط´ظˆغŒط¯.' });
+    sendJson(res, 401, { ok: false, error: 'نشست شما معتبر نیست؛ لطفاً وارد کلاس شوید.' });
     return null;
   }
   const claims = verifyHs256Jwt(token, LIVEKIT_API_SECRET);
   if (!claims || claims.typ !== 'vc_session' || !claims.roomId || !claims.identity) {
-    sendJson(res, 401, { ok: false, error: 'ظ†ط´ط³طھ ط´ظ…ط§ ظ…ظ†ظ‚ط¶غŒ ط´ط¯ظ‡ غŒط§ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھط› ظ„ط·ظپط§ظ‹ ط¯ظˆط¨ط§ط±ظ‡ ظˆط§ط±ط¯ ط´ظˆغŒط¯.' });
+    sendJson(res, 401, { ok: false, error: 'نشست شما منقضی شده یا نامعتبر است؛ لطفاً دوباره وارد شوید.' });
     return null;
   }
   const room = rooms.get(claims.roomId);
   if (!room || claims.sessionEpoch !== room.sessionEpoch) {
-    sendJson(res, 401, { ok: false, error: 'ع©ظ„ط§ط³ ط¨ظ‡ ظ¾ط§غŒط§ظ† ط±ط³غŒط¯ظ‡ غŒط§ ظ†ط´ط³طھ ظ…ظ†ظ‚ط¶غŒ ط´ط¯ظ‡ ط§ط³طھ.' });
+    sendJson(res, 401, { ok: false, error: 'کلاس به پایان رسیده یا نشست منقضی شده است.' });
     return null;
   }
   if (requireTeacher && claims.role !== 'teacher') {
-    sendJson(res, 403, { ok: false, error: 'ط¯ط³طھط±ط³غŒ ظ…ط¹ظ„ظ… طھط§غŒغŒط¯ ظ†ط´ط¯.' });
+    sendJson(res, 403, { ok: false, error: 'دسترسی معلم تایید نشد.' });
     return null;
   }
   if (claims.role !== 'teacher') {
@@ -694,11 +831,11 @@ function authenticateRoomSession(req, res, { urlObj = null, bodyToken = '', requ
       if (allowKickedState) {
         return { claims, room, kicked: true };
       }
-      sendJson(res, 403, { ok: false, error: 'ط´ظ…ط§ طھظˆط³ط· ظ…ط¹ظ„ظ… ط§ط² ع©ظ„ط§ط³ ط®ط§ط±ط¬ ط´ط¯ظ‡â€Œط§غŒط¯.' });
+      sendJson(res, 403, { ok: false, error: 'شما توسط معلم از کلاس خارج شده‌اید.' });
       return null;
     }
     if (!room.participants.has(claims.identity) && !allowKickedState) {
-      sendJson(res, 401, { ok: false, error: 'ط­ط¶ظˆط± ط´ظ…ط§ ط¯ط± ط§طھط§ظ‚ ظپط¹ط§ظ„ ظ†غŒط³طھط› ظ„ط·ظپط§ظ‹ ط¯ظˆط¨ط§ط±ظ‡ ظˆط§ط±ط¯ ط´ظˆغŒط¯.' });
+      sendJson(res, 401, { ok: false, error: 'حضور شما در اتاق فعال نیست؛ لطفاً دوباره وارد شوید.' });
       return null;
     }
   }
@@ -760,7 +897,7 @@ async function syncParticipantPermissionWithLiveKit(room, targetIdentity, canPub
     console.error('LiveKit sync permission error:', err);
     return {
       synced: false,
-      warning: 'ظ‡ظ…ع¯ط§ظ…â€Œط³ط§ط²غŒ ط¯ط³طھط±ط³غŒ ط¨ط§ ط³ط±ظˆط± طµظˆطھغŒ ط§ظ†ط¬ط§ظ… ظ†ط´ط¯ط› ظ„ط·ظپط§ظ‹ ط¯ظˆط¨ط§ط±ظ‡ طھظ„ط§ط´ ع©ظ†غŒط¯.',
+      warning: 'همگام‌سازی دسترسی با سرور صوتی انجام نشد؛ لطفاً دوباره تلاش کنید.',
     };
   }
 }
@@ -899,14 +1036,14 @@ async function handleApi(req, res, urlObj) {
     if (rl.blocked) {
       return sendJson(res, 429, {
         ok: false,
-        error: `طھط¹ط¯ط§ط¯ طھظ„ط§ط´â€Œظ‡ط§غŒ ظ†ط§ظ…ظˆظپظ‚ ط¨غŒط´ ط§ط² ط­ط¯ ظ…ط¬ط§ط² ط§ط³طھ. ظ„ط·ظپط§ظ‹ ${rl.mins} ط¯ظ‚غŒظ‚ظ‡ ط¯غŒع¯ط± ط¯ظˆط¨ط§ط±ظ‡ طھظ„ط§ط´ ع©ظ†غŒط¯.`,
+        error: `تعداد تلاش‌های ناموفق بیش از حد مجاز است. لطفاً ${rl.mins} دقیقه دیگر دوباره تلاش کنید.`,
       });
     }
 
     const body = await readJsonBody(req);
     const role = body.role === 'teacher' ? 'teacher' : body.role === 'student' ? 'student' : null;
     if (!role) {
-      return sendJson(res, 400, { ok: false, error: 'ظ†ظ‚ط´ ع©ط§ط±ط¨ط±غŒ ظ…ط¹طھط¨ط± ظ†غŒط³طھ.' });
+      return sendJson(res, 400, { ok: false, error: 'نقش کاربری معتبر نیست.' });
     }
 
     const rawName = String(body.name || '').trim().replace(/\s+/g, ' ').slice(0, 48);
@@ -925,7 +1062,7 @@ async function handleApi(req, res, urlObj) {
           recordJoinFailure(clientIp);
           return sendJson(res, 401, {
             ok: false,
-            error: 'ظ„غŒظ†ع© ظˆط±ظˆط¯ ط³ط±غŒط¹ ظ…ط¹ظ„ظ… ظ…ظ†ظ‚ط¶غŒ ط´ط¯ظ‡ غŒط§ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھط› ظ„ط·ظپط§ظ‹ ط¯ظˆط¨ط§ط±ظ‡ ط§ط² ظ¾ظ†ظ„ ظ…ط¹ظ„ظ… ظˆط§ط±ط¯ ط´ظˆغŒط¯.',
+            error: 'لینک ورود سریع معلم منقضی شده یا نامعتبر است؛ لطفاً دوباره از پنل معلم وارد شوید.',
           });
         }
         targetRoomMeta = {
@@ -937,14 +1074,14 @@ async function handleApi(req, res, urlObj) {
         };
       } else {
         if (!teacherCode || !passcode) {
-          return sendJson(res, 400, { ok: false, error: 'ظ„ط·ظپط§ظ‹ ع©ط¯ ظ…ظ„غŒ غ±غ° ط±ظ‚ظ…غŒ ظˆ ط±ظ…ط² ط¹ط¨ظˆط± ظ…ط¹ظ„ظ… ط±ط§ ظˆط§ط±ط¯ ع©ظ†غŒط¯.' });
+          return sendJson(res, 400, { ok: false, error: 'لطفاً کد ملی ۱۰ رقمی و رمز عبور معلم را وارد کنید.' });
         }
         const verifiedRes = await verifyPortalTeacher(teacherCode, passcode, clientIp);
         if (!verifiedRes || verifiedRes.error) {
           recordJoinFailure(clientIp);
           return sendJson(res, verifiedRes?.status === 429 ? 429 : 403, {
             ok: false,
-            error: verifiedRes?.error || 'ع©ط¯ ظ…ظ„غŒ غŒط§ ط±ظ…ط² ط¹ط¨ظˆط± ظ…ط¹ظ„ظ… ظ†ط§ط¯ط±ط³طھ ط§ط³طھ.',
+            error: verifiedRes?.error || 'کد ملی یا رمز عبور معلم نادرست است.',
           });
         }
         verifiedTeacher = verifiedRes.teacher;
@@ -953,7 +1090,7 @@ async function handleApi(req, res, urlObj) {
         if (requestedRoomId) {
           targetRoomMeta = allowedRooms.find((rm) => rm.roomId === requestedRoomId) || null;
           if (!targetRoomMeta) {
-            return sendJson(res, 403, { ok: false, error: 'ط´ظ…ط§ ظ…ط¬ط§ط² ط¨ظ‡ ظˆط±ظˆط¯ ط¨ظ‡ ط§غŒظ† ع©ظ„ط§ط³ ظ†غŒط³طھغŒط¯.' });
+            return sendJson(res, 403, { ok: false, error: 'شما مجاز به ورود به این کلاس نیستید.' });
           }
         } else if (allowedRooms.length === 1) {
           targetRoomMeta = allowedRooms[0];
@@ -962,10 +1099,10 @@ async function handleApi(req, res, urlObj) {
             ok: false,
             needRoomSelection: true,
             rooms: allowedRooms,
-            error: 'ظ„ط·ظپط§ظ‹ ظ…ط¯ط±ط³ظ‡ ظˆ ع©ظ„ط§ط³ ظ…ظˆط±ط¯ ظ†ط¸ط± ط®ظˆط¯ ط±ط§ ط§ظ†طھط®ط§ط¨ ع©ط±ط¯ظ‡ ظˆ ط¯ظˆط¨ط§ط±ظ‡ ط¯ع©ظ…ظ‡ ظˆط±ظˆط¯ ط±ط§ ط¨ط²ظ†غŒط¯.',
+            error: 'لطفاً مدرسه و کلاس مورد نظر خود را انتخاب کرده و دوباره دکمه ورود را بزنید.',
           });
         } else {
-          return sendJson(res, 403, { ok: false, error: 'ظ‡غŒع† ع©ظ„ط§ط³غŒ ط¨ط±ط§غŒ ط­ط³ط§ط¨ ع©ط§ط±ط¨ط±غŒ ط´ظ…ط§ طھط¹ط±غŒظپ ظ†ط´ط¯ظ‡ ط§ط³طھ.' });
+          return sendJson(res, 403, { ok: false, error: 'هیچ کلاسی برای حساب کاربری شما تعریف نشده است.' });
         }
       }
 
@@ -984,7 +1121,7 @@ async function handleApi(req, res, urlObj) {
         room.kickedIdentities.clear();
       }
 
-      const displayName = rawName || verifiedTeacher.full_name || 'ظ…ط¹ظ„ظ… ع©ظ„ط§ط³';
+      const displayName = rawName || verifiedTeacher.full_name || 'معلم کلاس';
       const userKey = `teacher:${verifiedTeacher.id}`;
       const identity = makeParticipantIdentity('teacher', verifiedTeacher.id);
       await evictExistingUserFromRoom(room, userKey, identity);
@@ -1052,7 +1189,7 @@ async function handleApi(req, res, urlObj) {
     if (!studentSso) {
       return sendJson(res, 401, {
         ok: false,
-        error: 'ظˆط±ظˆط¯ ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط²ط§ظ† ظپظ‚ط· ط§ط² ط·ط±غŒظ‚ ظ¾ط±ظˆظپط§غŒظ„ ط±ط³ظ…غŒ ط¯ط± ط³ط§ظ…ط§ظ†ظ‡ ظ…ط¯ط§ط± ط±غŒط§ط¶غŒ ط§ظ…ع©ط§ظ†â€Œظ¾ط°غŒط± ط§ط³طھ.',
+        error: 'ورود دانش‌آموزان فقط از طریق پروفایل رسمی در سامانه مدار ریاضی امکان‌پذیر است.',
       });
     }
     const verifiedStudent = await consumePortalStudentSso(studentSso);
@@ -1060,7 +1197,7 @@ async function handleApi(req, res, urlObj) {
       recordJoinFailure(clientIp);
       return sendJson(res, 401, {
         ok: false,
-        error: 'ظ„غŒظ†ع© ظˆط±ظˆط¯ ط³ط±غŒط¹ ظ…ظ†ظ‚ط¶غŒ ط´ط¯ظ‡ غŒط§ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھط› ظ„ط·ظپط§ظ‹ ط¯ظˆط¨ط§ط±ظ‡ ط§ط² ظ¾ط±ظˆظپط§غŒظ„ ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط² ظˆط§ط±ط¯ ط´ظˆغŒط¯.',
+        error: 'لینک ورود سریع منقضی شده یا نامعتبر است؛ لطفاً دوباره از پروفایل دانش‌آموز وارد شوید.',
       });
     }
 
@@ -1069,7 +1206,7 @@ async function handleApi(req, res, urlObj) {
     if (!room) {
       return sendJson(res, 403, {
         ok: false,
-        error: 'ط¯ط± ط­ط§ظ„ ط­ط§ط¶ط± ع©ظ„ط§ط³ ط²ظ†ط¯ظ‡ ط¨ط±ط§غŒ ع©ظ„ط§ط³ ط´ظ…ط§ ظپط¹ط§ظ„ ظ†غŒط³طھ. ظ„ط·ظپط§ظ‹ ظ…ظ†طھط¸ط± ظˆط±ظˆط¯ ظ…ط¹ظ„ظ… ط¨ظ…ط§ظ†غŒط¯.',
+        error: 'در حال حاضر کلاس زنده برای کلاس شما فعال نیست. لطفاً منتظر ورود معلم بمانید.',
       });
     }
 
@@ -1078,24 +1215,24 @@ async function handleApi(req, res, urlObj) {
     if (activeTeachers === 0 || room.roomControl.status === 'ended') {
       return sendJson(res, 403, {
         ok: false,
-        error: 'ط¯ط± ط­ط§ظ„ ط­ط§ط¶ط± ع©ظ„ط§ط³ ط²ظ†ط¯ظ‡ ط¨ط±ط§غŒ ع©ظ„ط§ط³ ط´ظ…ط§ ظپط¹ط§ظ„ ظ†غŒط³طھ. ظ„ط·ظپط§ظ‹ ظ…ظ†طھط¸ط± ظˆط±ظˆط¯ ظ…ط¹ظ„ظ… ط¨ظ…ط§ظ†غŒط¯.',
+        error: 'در حال حاضر کلاس زنده برای کلاس شما فعال نیست. لطفاً منتظر ورود معلم بمانید.',
       });
     }
     if (room.roomControl.status === 'locked') {
-      return sendJson(res, 403, { ok: false, error: 'ظˆط±ظˆط¯ ط¨ظ‡ ع©ظ„ط§ط³ طھظˆط³ط· ظ…ط¹ظ„ظ… ظ‚ظپظ„ ط´ط¯ظ‡ ط§ط³طھ.' });
+      return sendJson(res, 403, { ok: false, error: 'ورود به کلاس توسط معلم قفل شده است.' });
     }
 
     const userKey = `student:${verifiedStudent.account_id}`;
     if (room.kickedUsers.has(userKey)) {
       return sendJson(res, 403, {
         ok: false,
-        error: 'ط¯ط³طھط±ط³غŒ ط´ظ…ط§ ط¨ظ‡ ط§غŒظ† ط¬ظ„ط³ظ‡ طھظˆط³ط· ظ…ط¹ظ„ظ… ظ…ط³ط¯ظˆط¯ ط´ط¯ظ‡ ط§ط³طھ.',
+        error: 'دسترسی شما به این جلسه توسط معلم مسدود شده است.',
       });
     }
 
     clearJoinFailures(clientIp);
     room.lastActivityAt = Date.now();
-    const displayName = verifiedStudent.full_name || 'ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط²';
+    const displayName = verifiedStudent.full_name || 'دانش‌آموز';
     const identity = makeParticipantIdentity('student', verifiedStudent.account_id);
     await evictExistingUserFromRoom(room, userKey, identity);
 
@@ -1174,7 +1311,7 @@ async function handleApi(req, res, urlObj) {
       return sendJson(
         res,
         403,
-        { ok: false, error: 'ط¯ط³طھط±ط³غŒ ط´ظ…ط§ ط¨ظ‡ ط§غŒظ† ط¬ظ„ط³ظ‡ طھظˆط³ط· ظ…ط¹ظ„ظ… ظ…ط³ط¯ظˆط¯ ط´ط¯ظ‡ ط§ط³طھ.' },
+        { ok: false, error: 'دسترسی شما به این جلسه توسط معلم مسدود شده است.' },
         { 'Set-Cookie': buildSessionCookie(req, '', 0) }
       );
     }
@@ -1183,7 +1320,7 @@ async function handleApi(req, res, urlObj) {
     const isTeacherRole = claims.role === 'teacher';
     const userIdNum = isTeacherRole ? (claims.teacherId || 0) : (claims.accountId || 0);
     const identity = makeParticipantIdentity(isTeacherRole ? 'teacher' : 'student', userIdNum);
-    const displayName = String(claims.name || (isTeacherRole ? 'ظ…ط¹ظ„ظ… ع©ظ„ط§ط³' : 'ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط²')).trim();
+    const displayName = String(claims.name || (isTeacherRole ? 'معلم کلاس' : 'دانش‌آموز')).trim();
     const canPublish = isTeacherRole ? true : Boolean(prevParticipant?.canPublish);
     const handRaised = isTeacherRole ? false : Boolean(prevParticipant?.handRaised);
     const handRaisedAt = handRaised ? (prevParticipant?.handRaisedAt || Date.now()) : null;
@@ -1258,7 +1395,7 @@ async function handleApi(req, res, urlObj) {
     const body = await readJsonBody(req);
     const p = room.participants.get(claims.identity);
     if (!p) {
-      return sendJson(res, 404, { ok: false, error: 'ط´ط±ع©طھâ€Œع©ظ†ظ†ط¯ظ‡ ط¯ط± ط§طھط§ظ‚ غŒط§ظپطھ ظ†ط´ط¯.' });
+      return sendJson(res, 404, { ok: false, error: 'شرکت‌کننده در اتاق یافت نشد.' });
     }
     p.lastSeenAt = Date.now();
     const raised = typeof body.raised === 'boolean' ? body.raised : !p.handRaised;
@@ -1294,11 +1431,11 @@ async function handleApi(req, res, urlObj) {
     const body = await readJsonBody(req);
     const targetIdentity = String(body.identity || '').trim();
     if (!targetIdentity || !room.participants.has(targetIdentity)) {
-      return sendJson(res, 404, { ok: false, error: 'ط´ط±ع©طھâ€Œع©ظ†ظ†ط¯ظ‡ ط¯ط± ط§غŒظ† ع©ظ„ط§ط³ غŒط§ظپطھ ظ†ط´ط¯.' });
+      return sendJson(res, 404, { ok: false, error: 'شرکت‌کننده در این کلاس یافت نشد.' });
     }
     const target = room.participants.get(targetIdentity);
     if (target.role === 'teacher') {
-      return sendJson(res, 400, { ok: false, error: 'طھط؛غŒغŒط± ط¯ط³طھط±ط³غŒ ظ…ط¹ظ„ظ… ظ…ط¬ط§ط² ظ†غŒط³طھ.' });
+      return sendJson(res, 400, { ok: false, error: 'تغییر دسترسی معلم مجاز نیست.' });
     }
     const canPublish = Boolean(typeof body.canPublish === 'boolean' ? body.canPublish : body.allow);
     target.canPublish = canPublish;
@@ -1326,7 +1463,7 @@ async function handleApi(req, res, urlObj) {
     const canPublish = Boolean(body.canPublish === true);
     const uniqueIds = Array.from(new Set(rawIds.map((x) => String(x || '').trim()).filter(Boolean))).slice(0, 120);
     if (!uniqueIds.length) {
-      return sendJson(res, 400, { ok: false, error: 'ظ„ط·ظپط§ظ‹ ط­ط¯ط§ظ‚ظ„ غŒع© ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط² ط±ط§ ط§ظ†طھط®ط§ط¨ ع©ظ†غŒط¯.' });
+      return sendJson(res, 400, { ok: false, error: 'لطفاً حداقل یک دانش‌آموز را انتخاب کنید.' });
     }
     let updatedCount = 0;
     for (const targetId of uniqueIds) {
@@ -1407,7 +1544,7 @@ async function handleApi(req, res, urlObj) {
         livekitSynced = true;
       } else {
         console.error('LiveKit mute-all error:', err);
-        livekitWarning = 'ظ‡ظ…ع¯ط§ظ…â€Œط³ط§ط²غŒ ط¨غŒâ€Œطµط¯ط§ ع©ط±ط¯ظ† ط¨ط§ ط³ط±ظˆط± طµظˆطھغŒ ط§ظ†ط¬ط§ظ… ظ†ط´ط¯ط› ظ„ط·ظپط§ظ‹ ط¯ظˆط¨ط§ط±ظ‡ طھظ„ط§ط´ ع©ظ†غŒط¯.';
+        livekitWarning = 'همگام‌سازی بی‌صدا کردن با سرور صوتی انجام نشد؛ لطفاً دوباره تلاش کنید.';
       }
     }
 
@@ -1440,7 +1577,7 @@ async function handleApi(req, res, urlObj) {
     room.roomControl.chatMessages = [];
     room.roomControl.activePoll = null;
     room.whiteboardState = {
-      pages: [{ id: 1, bg: 'grid', strokes: [] }],
+      pages: [{ id: 1, bg: 'grid', strokes: [], objects: [] }],
       currentPage: 0,
       allowStudentDraw: false,
       version: (room.whiteboardState?.version || 1) + 1,
@@ -1467,13 +1604,13 @@ async function handleApi(req, res, urlObj) {
     const { claims, room } = auth;
     const body = await readJsonBody(req);
     const targetId = String(body.identity || '').trim();
-    if (!targetId) return sendJson(res, 400, { ok: false, error: 'ط´ظ†ط§ط³ظ‡ ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط² ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھ.' });
+    if (!targetId) return sendJson(res, 400, { ok: false, error: 'شناسه دانش‌آموز نامعتبر است.' });
     const target = room.participants.get(targetId);
     if (!target) {
-      return sendJson(res, 404, { ok: false, error: 'ط¯ط§ظ†ط´â€Œط¢ظ…ظˆط² ظ…ظˆط±ط¯ ظ†ط¸ط± ط¯ط± ط§غŒظ† ع©ظ„ط§ط³ غŒط§ظپطھ ظ†ط´ط¯.' });
+      return sendJson(res, 404, { ok: false, error: 'دانش‌آموز مورد نظر در این کلاس یافت نشد.' });
     }
     if (target.role === 'teacher') {
-      return sendJson(res, 400, { ok: false, error: 'ط§ظ…ع©ط§ظ† ط§ط®ط±ط§ط¬ ظ…ط¹ظ„ظ… ظˆط¬ظˆط¯ ظ†ط¯ط§ط±ط¯.' });
+      return sendJson(res, 400, { ok: false, error: 'امکان اخراج معلم وجود ندارد.' });
     }
     if (target.userKey) room.kickedUsers.add(target.userKey);
     room.kickedIdentities.add(targetId);
@@ -1490,14 +1627,14 @@ async function handleApi(req, res, urlObj) {
     const sender = room.participants.get(claims.identity);
     if (sender) sender.lastSeenAt = Date.now();
     if (!isTeacher && room.roomControl.chatLocked) {
-      return sendJson(res, 403, { ok: false, error: 'ع†طھ ع©ظ„ط§ط³ طھظˆط³ط· ظ…ط¹ظ„ظ… ط¨ط³طھظ‡ ط´ط¯ظ‡ ط§ط³طھ.' });
+      return sendJson(res, 403, { ok: false, error: 'چت کلاس توسط معلم بسته شده است.' });
     }
     const body = await readJsonBody(req);
     const text = String(body.text || '').trim().slice(0, 320);
-    if (!text) return sendJson(res, 400, { ok: false, error: 'ظ…طھظ† ظ¾غŒط§ظ… ظ†ظ…غŒâ€Œطھظˆط§ظ†ط¯ ط®ط§ظ„غŒ ط¨ط§ط´ط¯.' });
+    if (!text) return sendJson(res, 400, { ok: false, error: 'متن پیام نمی‌تواند خالی باشد.' });
     const msg = {
       id: crypto.randomBytes(4).toString('hex'),
-      senderName: sender ? sender.name : claims.name || 'ظ…ط¹ظ„ظ…',
+      senderName: sender ? sender.name : claims.name || 'معلم',
       role: isTeacher ? 'teacher' : 'student',
       text,
       time: new Date().toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }),
@@ -1532,7 +1669,7 @@ async function handleApi(req, res, urlObj) {
     const question = String(body.question || '').trim().slice(0, 180);
     const rawOpts = Array.isArray(body.options) ? body.options.map((x) => String(x || '').trim().slice(0, 80)).filter(Boolean) : [];
     if (!question || rawOpts.length < 2) {
-      return sendJson(res, 400, { ok: false, error: 'ظ„ط·ظپط§ظ‹ ظ…طھظ† ط³ظˆط§ظ„ ظˆ ط­ط¯ط§ظ‚ظ„ غ² ع¯ط²غŒظ†ظ‡ ظˆط§ط±ط¯ ع©ظ†غŒط¯.' });
+      return sendJson(res, 400, { ok: false, error: 'لطفاً متن سوال و حداقل ۲ گزینه وارد کنید.' });
     }
     room.roomControl.activePoll = {
       id: crypto.randomBytes(4).toString('hex'),
@@ -1550,9 +1687,9 @@ async function handleApi(req, res, urlObj) {
     const body = await readJsonBody(req);
     const optIdx = Number(body.optionIndex);
     const poll = room.roomControl.activePoll;
-    if (!poll || !poll.isOpen) return sendJson(res, 400, { ok: false, error: 'ظ†ط¸ط±ط³ظ†ط¬غŒ ظپط¹ط§ظ„غŒ ط¨ط§ط² ظ†غŒط³طھ.' });
+    if (!poll || !poll.isOpen) return sendJson(res, 400, { ok: false, error: 'نظرسنجی فعالی باز نیست.' });
     if (!Number.isInteger(optIdx) || optIdx < 0 || optIdx >= poll.options.length) {
-      return sendJson(res, 400, { ok: false, error: 'ع¯ط²غŒظ†ظ‡ ط§ظ†طھط®ط§ط¨غŒ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھ.' });
+      return sendJson(res, 400, { ok: false, error: 'گزینه انتخابی نامعتبر است.' });
     }
     const voterKey = claims.userKey || claims.identity;
     const p = room.participants.get(claims.identity);
@@ -1609,7 +1746,7 @@ async function handleApi(req, res, urlObj) {
         req.on('data', (chunk) => {
           totalBytes += chunk.length;
           if (totalBytes > MAX_UPLOAD_BYTES) {
-            reject(new Error('ط­ط¬ظ… ظپط§غŒظ„ ط¨غŒط´ ط§ط² ط­ط¯ ظ…ط¬ط§ط² (غ´غ° ظ…ع¯ط§ط¨ط§غŒطھ) ط§ط³طھ.'));
+            reject(new Error('حجم فایل بیش از حد مجاز (۴۰ مگابایت) است.'));
             req.destroy();
             return;
           }
@@ -1619,11 +1756,11 @@ async function handleApi(req, res, urlObj) {
         req.on('error', reject);
       });
     } catch (e) {
-      return sendJson(res, 413, { ok: false, error: e.message || 'ط®ط·ط§ ط¯ط± ط¯ط±غŒط§ظپطھ ظپط§غŒظ„.' });
+      return sendJson(res, 413, { ok: false, error: e.message || 'خطا در دریافت فایل.' });
     }
 
     if (totalBytes === 0) {
-      return sendJson(res, 400, { ok: false, error: 'ظپط§غŒظ„ ط§ظ†طھط®ط§ط¨â€Œط´ط¯ظ‡ ط®ط§ظ„غŒ ط§ط³طھ.' });
+      return sendJson(res, 400, { ok: false, error: 'فایل انتخاب‌شده خالی است.' });
     }
 
     const buf = Buffer.concat(chunks);
@@ -1684,7 +1821,7 @@ async function handleApi(req, res, urlObj) {
     const body = await readJsonBody(req);
     const id = body.id ? String(body.id).trim() : null;
     if (id && !room.roomControl.sharedFiles.some((f) => f.id === id)) {
-      return sendJson(res, 404, { ok: false, error: 'ظپط§غŒظ„ ظ…ظˆط±ط¯ ظ†ط¸ط± غŒط§ظپطھ ظ†ط´ط¯.' });
+      return sendJson(res, 404, { ok: false, error: 'فایل مورد نظر یافت نشد.' });
     }
     const prevStageId = room.roomControl.stageFileId;
     room.roomControl.stageFileId = id;
@@ -1701,7 +1838,7 @@ async function handleApi(req, res, urlObj) {
     const body = await readJsonBody(req);
     const surface = body.surface === 'screen' ? 'screen' : body.surface === 'doc' ? 'doc' : null;
     if (!surface) {
-      return sendJson(res, 400, { ok: false, error: 'ط¨ط®ط´ ط­ط§ط´غŒظ‡â€Œظ†ظˆغŒط³غŒ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھ.' });
+      return sendJson(res, 400, { ok: false, error: 'بخش حاشیه‌نویسی نامعتبر است.' });
     }
     if (!room.roomControl.stageAnnotations) {
       room.roomControl.stageAnnotations = { screen: [], doc: [] };
@@ -1754,18 +1891,29 @@ async function handleApi(req, res, urlObj) {
     const body = await readJsonBody(req);
     const op = body.op;
     if (!op || typeof op !== 'object') {
-      return sendJson(res, 400, { ok: false, error: 'ط¹ظ…ظ„غŒط§طھ طھط®طھظ‡ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھ.' });
+      return sendJson(res, 400, { ok: false, error: 'عملیات تخته نامعتبر است.' });
     }
     const wb = room.whiteboardState;
-    const teacherOnlyTypes = new Set(['clear', 'page_add', 'page_switch', 'bg_change', 'lock_toggle']);
+    const teacherOnlyTypes = new Set([
+      'clear',
+      'page_add',
+      'page_switch',
+      'bg_change',
+      'lock_toggle',
+      'obj_add',
+      'obj_update',
+      'obj_remove',
+      'obj_clear',
+    ]);
     if (!isTeacher && (teacherOnlyTypes.has(op.type) || !wb.allowStudentDraw)) {
-      return sendJson(res, 403, { ok: false, error: 'ظپظ‚ط· ظ…ط¹ظ„ظ… ط§ط¬ط§ط²ظ‡ طھط؛غŒغŒط± ط§غŒظ† ط¨ط®ط´ ط§ط² طھط®طھظ‡ ط±ط§ ط¯ط§ط±ط¯.' });
+      return sendJson(res, 403, { ok: false, error: 'فقط معلم اجازه تغییر این بخش از تخته را دارد.' });
     }
 
     const rawPageIdx = Number(toAsciiDigits(op.pageIndex ?? wb.currentPage));
     const safePageIdx = Number.isFinite(rawPageIdx) ? rawPageIdx : wb.currentPage;
     const pageIdx = Math.max(0, Math.min(wb.pages.length - 1, Math.trunc(safePageIdx)));
     const page = wb.pages[pageIdx];
+    if (!Array.isArray(page.objects)) page.objects = [];
 
     if (op.type === 'stroke' && op.stroke) {
       page.strokes.push(op.stroke);
@@ -1779,17 +1927,35 @@ async function handleApi(req, res, urlObj) {
       }
     } else if (op.type === 'clear') {
       page.strokes = [];
+      page.objects = [];
     } else if (op.type === 'bg_change' && typeof op.bg === 'string') {
       page.bg = op.bg;
     } else if (op.type === 'page_add') {
       if (wb.pages.length < 20) {
-        wb.pages.push({ id: wb.pages.length + 1, bg: page.bg || 'grid', strokes: [] });
+        wb.pages.push({ id: wb.pages.length + 1, bg: page.bg || 'grid', strokes: [], objects: [] });
         wb.currentPage = wb.pages.length - 1;
       }
     } else if (op.type === 'page_switch') {
       wb.currentPage = pageIdx;
     } else if (op.type === 'lock_toggle') {
       wb.allowStudentDraw = Boolean(op.allowStudentDraw);
+    } else if (op.type === 'obj_add' && op.obj && typeof op.obj === 'object') {
+      const safeObj = sanitizeWbObject(op.obj);
+      if (safeObj && !page.objects.some((o) => o.id === safeObj.id)) {
+        if (page.objects.length >= 30) page.objects.shift();
+        page.objects.push(safeObj);
+      }
+    } else if (op.type === 'obj_update' && op.id && op.patch && typeof op.patch === 'object') {
+      const targetId = String(op.id).trim().slice(0, 48);
+      const target = page.objects.find((o) => o.id === targetId);
+      if (target) {
+        applyWbObjectPatch(target, op.patch);
+      }
+    } else if (op.type === 'obj_remove' && op.id) {
+      const targetId = String(op.id).trim().slice(0, 48);
+      page.objects = page.objects.filter((o) => o.id !== targetId);
+    } else if (op.type === 'obj_clear') {
+      page.objects = [];
     }
     wb.version += 1;
     return sendJson(res, 200, {
@@ -1800,13 +1966,13 @@ async function handleApi(req, res, urlObj) {
     });
   }
 
-  return sendJson(res, 404, { ok: false, error: 'طµظپط­ظ‡ غŒط§ ظ…ط³غŒط± ط¯ط±ط®ظˆط§ط³طھغŒ غŒط§ظپطھ ظ†ط´ط¯.' });
+  return sendJson(res, 404, { ok: false, error: 'صفحه یا مسیر درخواستی یافت نشد.' });
 }
 
 function serveStatic(req, res, urlObj) {
   if (req.method !== 'GET' && req.method !== 'HEAD') {
     res.writeHead(405, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('ط±ظˆط´ ط§ط±ط³ط§ظ„ ط¯ط±ط®ظˆط§ط³طھ ظ…ط¬ط§ط² ظ†غŒط³طھ.');
+    res.end('روش ارسال درخواست مجاز نیست.');
     return;
   }
 
@@ -1819,21 +1985,21 @@ function serveStatic(req, res, urlObj) {
     const segments = relUpload.split('/').filter(Boolean);
     if (segments.length !== 2) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('ظپط§غŒظ„ غŒط§ظپطھ ظ†ط´ط¯.');
+      res.end('فایل یافت نشد.');
       return;
     }
     const reqRoomId = sanitizeRoomId(segments[0]);
     const safeName = path.basename(segments[1]);
     if (!reqRoomId || reqRoomId !== claims.roomId) {
       res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('ط¯ط³طھط±ط³غŒ ط¨ظ‡ ظپط§غŒظ„â€Œظ‡ط§غŒ ع©ظ„ط§ط³ ط¯غŒع¯ط± ظ…ط¬ط§ط² ظ†غŒط³طھ.');
+      res.end('دسترسی به فایل‌های کلاس دیگر مجاز نیست.');
       return;
     }
 
     const fullUpload = path.join(getRoomUploadDir(reqRoomId), safeName);
     if (!fs.existsSync(fullUpload)) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('ظپط§غŒظ„ غŒط§ظپطھ ظ†ط´ط¯.');
+      res.end('فایل یافت نشد.');
       return;
     }
     const ext = path.extname(safeName).toLowerCase();
@@ -1893,7 +2059,7 @@ function serveStatic(req, res, urlObj) {
     relPath = decodeURIComponent(urlObj.pathname || '/');
   } catch {
     res.writeHead(400, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('ط¢ط¯ط±ط³ ط¯ط±ط®ظˆط§ط³طھغŒ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھ.');
+    res.end('آدرس درخواستی نامعتبر است.');
     return;
   }
   if (relPath === '/favicon.ico') {
@@ -1908,14 +2074,14 @@ function serveStatic(req, res, urlObj) {
   const resolved = path.resolve(PUBLIC_DIR, '.' + relPath);
   if (!resolved.startsWith(PUBLIC_DIR + path.sep) && resolved !== PUBLIC_DIR) {
     res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
-    res.end('ط¯ط³طھط±ط³غŒ ظ…ط¬ط§ط² ظ†غŒط³طھ.');
+    res.end('دسترسی مجاز نیست.');
     return;
   }
 
   fs.stat(resolved, (err, stat) => {
     if (err || !stat.isFile()) {
       res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      res.end('طµظپط­ظ‡ غŒط§ ظپط§غŒظ„ ط¯ط±ط®ظˆط§ط³طھغŒ غŒط§ظپطھ ظ†ط´ط¯.');
+      res.end('صفحه یا فایل درخواستی یافت نشد.');
       return;
     }
 

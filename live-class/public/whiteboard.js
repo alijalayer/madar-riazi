@@ -11,7 +11,7 @@
     room: null,
     session: null,
     micHooks: null,
-    pages: [{ id: 1, bg: 'grid', strokes: [] }],
+    pages: [{ id: 1, bg: 'grid', strokes: [], objects: [] }],
     currentPage: 0,
     redoStack: [],
     allowStudentDraw: false,
@@ -42,7 +42,18 @@
   }
 
   function currentPageObj() {
-    return wb.pages[wb.currentPage] || wb.pages[0];
+    const p = wb.pages[wb.currentPage] || wb.pages[0];
+    if (p && !Array.isArray(p.objects)) p.objects = [];
+    return p;
+  }
+
+  function commitStroke(stroke) {
+    if (!stroke || !canDraw()) return;
+    const s = { id: uid(), ...stroke };
+    currentPageObj().strokes.push(s);
+    wb.redoStack = [];
+    renderMain();
+    broadcastOp({ type: 'stroke', pageIndex: wb.currentPage, stroke: s });
   }
 
   function uid() {
@@ -299,6 +310,31 @@
   }
 
   // ==================== NETWORK SYNC (LiveKit DataChannel + Server Persist) ====================
+  let opPersistQueue = Promise.resolve();
+
+  function enqueuePersistOp(op) {
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (wb.session?.sessionToken) {
+        headers.Authorization = `Bearer ${wb.session.sessionToken}`;
+      }
+      const body = JSON.stringify({ op });
+      opPersistQueue = opPersistQueue
+        .then(() =>
+          fetch('/api/whiteboard/op', {
+            method: 'POST',
+            headers,
+            body,
+            cache: 'no-store',
+            keepalive: body.length < 32000,
+          })
+        )
+        .catch(() => {});
+    } catch {
+      // ignore transient network errors
+    }
+  }
+
   function broadcastOp(op, { persist = true, reliable = true } = {}) {
     if (wb.room && encoder && wb.room.localParticipant?.permissions?.canPublishData) {
       try {
@@ -309,20 +345,7 @@
       }
     }
     if (persist) {
-      try {
-        const headers = { 'Content-Type': 'application/json' };
-        if (wb.session?.sessionToken) {
-          headers.Authorization = `Bearer ${wb.session.sessionToken}`;
-        }
-        fetch('/api/whiteboard/op', {
-          method: 'POST',
-          headers,
-          body: JSON.stringify({ op }),
-          cache: 'no-store',
-        }).catch(() => {});
-      } catch {
-        // ignore transient network errors
-      }
+      enqueuePersistOp(op);
     }
   }
 
@@ -334,6 +357,7 @@
     }
     const pageIdx = Math.max(0, Math.min(wb.pages.length - 1, Number(op.pageIndex ?? wb.currentPage)));
     const page = wb.pages[pageIdx];
+    if (page && !Array.isArray(page.objects)) page.objects = [];
 
     if (op.type === 'stroke' && op.stroke) {
       if (!page.strokes.some((s) => s.id === op.stroke.id)) {
@@ -348,18 +372,44 @@
       }
     } else if (op.type === 'clear') {
       page.strokes = [];
+      page.objects = [];
     } else if (op.type === 'bg_change' && op.bg) {
       page.bg = op.bg;
     } else if (op.type === 'page_add') {
-      wb.pages.push({ id: wb.pages.length + 1, bg: page.bg || 'grid', strokes: [] });
+      wb.pages.push({ id: wb.pages.length + 1, bg: page.bg || 'grid', strokes: [], objects: [] });
       wb.currentPage = wb.pages.length - 1;
     } else if (op.type === 'page_switch') {
       wb.currentPage = pageIdx;
     } else if (op.type === 'lock_toggle') {
       wb.allowStudentDraw = Boolean(op.allowStudentDraw);
+    } else if (op.type === 'obj_add' && op.obj && op.obj.id) {
+      if (!page.objects.some((o) => o.id === op.obj.id)) {
+        if (page.objects.length >= 30) page.objects.shift();
+        page.objects.push(op.obj);
+      }
+    } else if (op.type === 'obj_update' && op.id && op.patch && typeof op.patch === 'object') {
+      const target = page.objects.find((o) => o.id === op.id);
+      if (target) {
+        const p = op.patch;
+        if (typeof p.x === 'number') target.x = p.x;
+        if (typeof p.y === 'number') target.y = p.y;
+        if (typeof p.w === 'number') target.w = p.w;
+        if (typeof p.h === 'number') target.h = p.h;
+        if (typeof p.rot === 'number') target.rot = p.rot;
+        if (typeof p.locked === 'boolean') target.locked = p.locked;
+        if (typeof p.z === 'number') target.z = p.z;
+        if (p.data && typeof p.data === 'object') {
+          target.data = { ...(target.data || {}), ...p.data };
+        }
+      }
+    } else if (op.type === 'obj_remove' && op.id) {
+      page.objects = page.objects.filter((o) => o.id !== op.id);
+    } else if (op.type === 'obj_clear') {
+      page.objects = [];
     }
     updateUiControls();
     renderMain();
+    window.VoiceClassWBTools?.render();
   }
 
   async function fetchInitialState() {
@@ -373,10 +423,15 @@
       const data = await res.json().catch(() => null);
       if (data && data.ok && data.whiteboard) {
         wb.pages = data.whiteboard.pages && data.whiteboard.pages.length ? data.whiteboard.pages : wb.pages;
+        wb.pages.forEach((p) => {
+          if (!Array.isArray(p.strokes)) p.strokes = [];
+          if (!Array.isArray(p.objects)) p.objects = [];
+        });
         wb.currentPage = Math.min(data.whiteboard.currentPage || 0, wb.pages.length - 1);
         wb.allowStudentDraw = Boolean(data.whiteboard.allowStudentDraw);
         updateUiControls();
         renderMain();
+        window.VoiceClassWBTools?.render();
       }
     } catch {
       // Keep local board usable even on transient network hiccup
@@ -605,6 +660,8 @@
       const el = $(id);
       if (el) el.disabled = !teacher;
     });
+    $('wb-tools-drawer-btn')?.classList.toggle('hidden', !teacher);
+    window.VoiceClassWBTools?.onRoleChange();
   }
 
   function wireWhiteboard() {
@@ -689,9 +746,11 @@
         return;
       }
       currentPageObj().strokes = [];
+      currentPageObj().objects = [];
       wb.redoStack = [];
       closeClearConfirm();
       renderMain();
+      window.VoiceClassWBTools?.render();
       broadcastOp({ type: 'clear', pageIndex: wb.currentPage });
     });
 
@@ -717,16 +776,18 @@
       if (e.key === 'Escape') {
         closeTextEditor();
         closeClearConfirm();
+        window.VoiceClassWBTools?.closeDrawer();
       }
     });
 
     $('wb-add-page').addEventListener('click', () => {
       if (!isTeacher() || wb.pages.length >= 20) return;
-      wb.pages.push({ id: wb.pages.length + 1, bg: currentPageObj().bg || 'grid', strokes: [] });
+      wb.pages.push({ id: wb.pages.length + 1, bg: currentPageObj().bg || 'grid', strokes: [], objects: [] });
       wb.currentPage = wb.pages.length - 1;
       wb.redoStack = [];
       updateUiControls();
       renderMain();
+      window.VoiceClassWBTools?.render();
       broadcastOp({ type: 'page_add', pageIndex: wb.currentPage });
     });
 
@@ -735,6 +796,7 @@
       wb.currentPage--;
       updateUiControls();
       renderMain();
+      window.VoiceClassWBTools?.render();
       broadcastOp({ type: 'page_switch', pageIndex: wb.currentPage });
     });
 
@@ -743,6 +805,7 @@
       wb.currentPage++;
       updateUiControls();
       renderMain();
+      window.VoiceClassWBTools?.render();
       broadcastOp({ type: 'page_switch', pageIndex: wb.currentPage });
     });
 
@@ -777,6 +840,18 @@
     }
     window.addEventListener('resize', resizeCanvases);
     setTimeout(resizeCanvases, 150);
+
+    window.VoiceClassWBTools?.init({
+      getPage: currentPageObj,
+      getPageIndex: () => wb.currentPage,
+      isTeacher,
+      broadcastOp,
+      commitStroke,
+      getColor: () => wb.color,
+      getSize: () => wb.size,
+      fa,
+      uid,
+    });
   }
 
   window.VoiceClassWB = {
@@ -793,12 +868,14 @@
       wb.room = null;
       wb.session = null;
       wb.micHooks = null;
-      wb.pages = [{ id: 1, bg: 'grid', strokes: [] }];
+      wb.pages = [{ id: 1, bg: 'grid', strokes: [], objects: [] }];
       wb.currentPage = 0;
       wb.redoStack = [];
       wb.allowStudentDraw = false;
       closeTextEditor();
       closeClearConfirm();
+      window.VoiceClassWBTools?.closeDrawer();
+      window.VoiceClassWBTools?.render();
       renderMain();
       document.body.classList.remove('wb-fs-active');
       $('wb-shell')?.classList.remove('wb-fullscreen');
