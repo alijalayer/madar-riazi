@@ -141,7 +141,7 @@ const SECURITY_HEADERS = {
 // Brute-force protection: max 5 failed login attempts per 15 minutes per IP+scope
 const LOGIN_FAILURES = new Map();
 const RATE_WINDOW_MS = 15 * 60 * 1000;
-const RATE_MAX_ATTEMPTS = 5;
+const RATE_MAX_ATTEMPTS = 25;
 
 function getClientIp(req) {
   const fwd = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();

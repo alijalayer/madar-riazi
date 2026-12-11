@@ -8,11 +8,14 @@ const { execFile } = require('node:child_process');
 const { promisify } = require('node:util');
 const execFileAsync = promisify(execFile);
 
-const OFFICE_EXTS = new Set(['.doc', '.docx', '.ppt', '.pptx', '.xls', '.xlsx', '.odt', '.odp', '.ods', '.rtf']);
+const EXCEL_EXTS = new Set(['.xls', '.xlsx', '.csv', '.ods']);
+const DOC_EXTS = new Set(['.doc', '.docx', '.ppt', '.pptx', '.odt', '.odp', '.rtf']);
 
-async function convertOfficeToPdfPreview(srcFilePath, outDir, fileId) {
+async function convertOfficeToPreview(srcFilePath, outDir, fileId) {
   const ext = path.extname(srcFilePath).toLowerCase();
-  if (!OFFICE_EXTS.has(ext)) return null;
+  const isExcel = EXCEL_EXTS.has(ext);
+  if (!isExcel && !DOC_EXTS.has(ext)) return null;
+  const targetFmt = isExcel ? 'html' : 'pdf';
   const profileDir = path.join('/tmp', `lo-prof-${fileId}`);
   try {
     fs.mkdirSync(profileDir, { recursive: true });
@@ -24,16 +27,25 @@ async function convertOfficeToPdfPreview(srcFilePath, outDir, fileId) {
         '--invisible',
         `-env:UserInstallation=file://${profileDir}`,
         '--convert-to',
-        'pdf',
+        targetFmt,
         '--outdir',
         outDir,
         srcFilePath,
       ],
       { timeout: 25000, env: { ...process.env, HOME: '/tmp' } }
     );
-    const expectedPdf = `${fileId}.pdf`;
-    if (fs.existsSync(path.join(outDir, expectedPdf))) {
-      return expectedPdf;
+    const expectedName = `${fileId}.${targetFmt}`;
+    const expectedPath = path.join(outDir, expectedName);
+    if (fs.existsSync(expectedPath)) {
+      if (targetFmt === 'html') {
+        try {
+          let html = fs.readFileSync(expectedPath, 'utf8');
+          const tableCss = '<style>body{font-family:Tahoma,Arial,sans-serif !important;font-size:14px !important;margin:14px;background:#fff;color:#0f172a}table{border-collapse:collapse !important;min-width:100%}td,th{border:1px solid #cbd5e1 !important;padding:7px 12px !important;font-size:13.5px !important;white-space:nowrap}</style>';
+          html = html.includes('</head>') ? html.replace('</head>', `${tableCss}</head>`) : `${tableCss}${html}`;
+          fs.writeFileSync(expectedPath, html, 'utf8');
+        } catch {}
+      }
+      return { storedName: expectedName, previewType: targetFmt };
     }
     return null;
   } catch {
@@ -102,6 +114,13 @@ const MIME_TYPES = {
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.ppt': 'application/vnd.ms-powerpoint',
   '.pptx': 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+  '.txt': 'text/plain; charset=utf-8',
+  '.csv': 'text/csv; charset=utf-8',
+  '.xls': 'application/vnd.ms-excel',
+  '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  '.m4a': 'audio/mp4',
+  '.ogg': 'audio/ogg',
+  '.wav': 'audio/wav',
   '.zip': 'application/zip',
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
@@ -124,7 +143,7 @@ function checkJoinRateLimit(ip) {
     joinFailures.delete(ip);
     return { blocked: false };
   }
-  if (rec.count >= 15) {
+  if (rec.count >= 30) {
     const mins = Math.max(1, Math.ceil((rec.resetAt - Date.now()) / 60000));
     return { blocked: true, mins };
   }
@@ -1580,12 +1599,14 @@ async function handleApi(req, res, urlObj) {
     const roomUploadDir = getRoomUploadDir(room.roomId);
     const storedPath = path.join(roomUploadDir, storedName);
     fs.writeFileSync(storedPath, buf);
-    const previewStoredName = await convertOfficeToPdfPreview(storedPath, roomUploadDir, id);
+    const previewRes = await convertOfficeToPreview(storedPath, roomUploadDir, id);
+    const previewStoredName = previewRes ? previewRes.storedName : null;
     const fileItem = {
       id,
       name: rawName,
       storedName,
-      previewStoredName: previewStoredName || null,
+      previewStoredName,
+      previewType: previewRes ? previewRes.previewType : null,
       previewUrl: previewStoredName ? `/uploads/${room.roomId}/${previewStoredName}` : null,
       size: buf.length,
       mime: contentType,
@@ -1738,8 +1759,10 @@ function serveStatic(req, res, urlObj) {
     const mime = MIME_TYPES[ext] || 'application/octet-stream';
     const stat = fs.statSync(fullUpload);
     const meta = room.roomControl.sharedFiles.find((f) => f.storedName === safeName);
-    const SAFE_INLINE_EXTS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.webm', '.mp4', '.mp3']);
-    const download = urlObj.searchParams.get('download') === '1' || !SAFE_INLINE_EXTS.has(ext);
+    const isGeneratedPreview = room.roomControl.sharedFiles.some((f) => f.previewStoredName === safeName);
+    const SAFE_INLINE_EXTS = new Set(['.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif', '.webm', '.mp4', '.mp3', '.m4a', '.ogg', '.wav', '.txt']);
+    const allowInline = SAFE_INLINE_EXTS.has(ext) || (ext === '.html' && isGeneratedPreview);
+    const download = urlObj.searchParams.get('download') === '1' || !allowInline;
     const dispName = encodeURIComponent(meta ? meta.name : safeName);
     const baseHeaders = {
       'Content-Type': mime,
@@ -1747,6 +1770,9 @@ function serveStatic(req, res, urlObj) {
       'Cache-Control': 'private, no-store',
       'X-Content-Type-Options': 'nosniff',
     };
+    if (isGeneratedPreview && ext === '.html') {
+      baseHeaders['Content-Security-Policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:;";
+    }
     if (download) {
       baseHeaders['Content-Disposition'] = `attachment; filename*=UTF-8''${dispName}`;
     }

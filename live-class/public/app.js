@@ -884,8 +884,6 @@
       showRoomNotice('اتصال به اتاق برقرار شد (ابتدای کلاس در حالت سکوت). برای صحبت دکمه میکروفون را بزنید.', 4500);
     }
 
-    state.pollTimer = setInterval(refreshServerState, 2000);
-    await refreshServerState();
     if (window.VoiceClassWB) {
       window.VoiceClassWB.onJoin(room, state.session, {
         toggleMic: () => setMicEnabled(!state.micEnabled),
@@ -904,6 +902,10 @@
           if (reason) showJoinError(reason);
         },
       });
+    }
+    state.pollTimer = setInterval(refreshServerState, 2000);
+    await refreshServerState();
+    if (window.AdobePods && state.serverState) {
       window.AdobePods.onState(state.serverState);
     }
   }

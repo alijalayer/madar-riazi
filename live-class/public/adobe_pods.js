@@ -259,7 +259,7 @@
           `;
           if (meta.type === 'img') {
             docBody.innerHTML = `<img src="${esc(viewUrl)}" alt="${esc(activeFile.name)}" style="max-width:100%; max-height:65vh; border-radius:10px; display:block; margin:0 auto;" />`;
-          } else if (meta.type === 'pdf') {
+          } else if (meta.type === 'pdf' || meta.type === 'txt') {
             docBody.innerHTML = renderPdfStage(viewUrl);
           } else if (previewUrl) {
             docBody.innerHTML = renderPdfStage(
