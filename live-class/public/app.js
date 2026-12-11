@@ -513,6 +513,7 @@
       );
     }
     if (window.AdobePods) window.AdobePods.onState(state.serverState);
+    if (window.StageAnnotator) window.StageAnnotator.onState(state.serverState);
 
     updateSpeakerIndicator();
   }
@@ -681,6 +682,7 @@
     state.session = null;
     state.room = null;
     if (window.VoiceClassWB) window.VoiceClassWB.onLeave();
+    if (window.StageAnnotator) window.StageAnnotator.onLeave();
     if (window.AdobePods) window.AdobePods.onLeave();
     state.micEnabled = false;
     state.micBusy = false;
@@ -858,6 +860,8 @@
           refreshServerState();
         } else if (msg && msg.type === 'wb' && window.VoiceClassWB) {
           window.VoiceClassWB.onData(msg);
+        } else if (msg && typeof msg.type === 'string' && msg.type.startsWith('stage_annot_') && window.StageAnnotator) {
+          window.StageAnnotator.onData(msg);
         }
       } catch {
         // ignore non-json packets
@@ -903,10 +907,24 @@
         },
       });
     }
+    if (window.StageAnnotator) {
+      window.StageAnnotator.onJoin(state.session, {
+        room: state.room,
+        notifySync: () => broadcastStateSync(),
+        refreshState: () => refreshServerState(),
+        applyState: (st) => {
+          state.serverState = st;
+          renderRoster();
+        },
+      });
+    }
     state.pollTimer = setInterval(refreshServerState, 2000);
     await refreshServerState();
     if (window.AdobePods && state.serverState) {
       window.AdobePods.onState(state.serverState);
+    }
+    if (window.StageAnnotator && state.serverState) {
+      window.StageAnnotator.onState(state.serverState);
     }
   }
 

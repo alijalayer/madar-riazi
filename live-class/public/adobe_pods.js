@@ -96,6 +96,9 @@
     }
     stage?.classList.toggle('hidden', ac.screenStageHidden);
     restoreBtn?.classList.toggle('hidden', !ac.screenStageHidden);
+    if (!ac.screenStageHidden && window.StageAnnotator) {
+      window.StageAnnotator.refreshLayout('screen');
+    }
   }
 
   async function postApi(url, body = {}, explicitSession = null) {
@@ -290,6 +293,7 @@
               </div>
             `;
           }
+          if (window.StageAnnotator) window.StageAnnotator.refreshLayout('doc');
         }
       }
     }

@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#4f46e5" />
   <title>مدار ریاضی | کلاس زنده و تخته سفید</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M16 6a3.5 3.5 0 0 0-3.5 3.5v6.5a3.5 3.5 0 0 0 7 0V9.5A3.5 3.5 0 0 0 16 6Z' fill='%23ffffff'/%3E%3Cpath d='M22 15v1a6 6 0 0 1-12 0v-1M16 22v4M12.5 26h7' stroke='%23e0e7ff' stroke-width='2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/styles.css?v=8" />
+  <link rel="stylesheet" href="/styles.css?v=9" />
   <link rel="stylesheet" href="/whiteboard.css?v=5" />
 </head>
 <body>
@@ -225,11 +225,16 @@
                   <span class="wb-pill">زنده (HD)</span>
                 </div>
                 <div class="wb-header-actions">
+                  <button type="button" id="ac-screen-annot-btn" class="wb-btn hidden" title="نوشتن و علامت‌گذاری روی تصویر اشتراک‌شده">✏️ نوشتن روی تصویر</button>
                   <button type="button" id="ac-screen-fs-btn" class="wb-btn wb-btn-primary" title="نمایش تمام‌صفحه اشتراک صفحه">⛶ تمام‌صفحه</button>
                   <button type="button" id="ac-screen-hide-btn" class="wb-btn" title="مخفی کردن موقت صفحه و نمایش تخته">🖊️ نمایش تخته</button>
                 </div>
               </div>
-              <div id="ac-screen-video-wrap" class="ac-screen-video-wrap"></div>
+              <div id="ac-screen-annot-bar" class="ac-annot-bar hidden"></div>
+              <div id="ac-screen-annot-wrap" class="ac-annot-wrap">
+                <div id="ac-screen-video-wrap" class="ac-screen-video-wrap"></div>
+                <canvas id="ac-screen-annot-canvas" class="ac-annot-canvas"></canvas>
+              </div>
             </div>
 
             <!-- Shared Document / Slide Stage (when teacher displays a file on stage) -->
@@ -240,11 +245,16 @@
                   <span class="wb-pill">اشتراک همگانی</span>
                 </div>
                 <div class="wb-header-actions">
+                  <button type="button" id="ac-doc-annot-btn" class="wb-btn hidden" title="نوشتن و هایلایت روی فایل اشتراک‌گذاری‌شده">✏️ نوشتن روی فایل</button>
                   <a id="ac-doc-stage-dl" href="#" download class="wb-btn" title="دانلود فایل">⬇️ دانلود</a>
                   <button type="button" id="ac-doc-stage-close" class="wb-btn wb-btn-danger hidden" title="بستن نمایش فایل روی صحنه">✕ بستن نمایش</button>
                 </div>
               </div>
-              <div id="ac-doc-stage-body" class="ac-doc-stage-body"></div>
+              <div id="ac-doc-annot-bar" class="ac-annot-bar hidden"></div>
+              <div id="ac-doc-annot-wrap" class="ac-annot-wrap">
+                <div id="ac-doc-stage-body" class="ac-doc-stage-body"></div>
+                <canvas id="ac-doc-annot-canvas" class="ac-annot-canvas"></canvas>
+              </div>
             </div>
 
             <!-- Interactive Live Whiteboard -->
@@ -477,7 +487,8 @@
 
   <script src="/vendor/livekit-client.umd.min.js?v=1"></script>
   <script src="/whiteboard.js?v=6"></script>
-  <script src="/app.js?v=11"></script>
-  <script src="/adobe_pods.js?v=8"></script>
+  <script src="/stage_annotator.js?v=1"></script>
+  <script src="/app.js?v=12"></script>
+  <script src="/adobe_pods.js?v=9"></script>
 </body>
 </html>

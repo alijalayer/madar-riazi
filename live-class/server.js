@@ -216,6 +216,7 @@ function getOrCreateRoom(roomId, meta = {}) {
         isRecording: false,
         sharedFiles: [],
         stageFileId: null,
+        stageAnnotations: { screen: [], doc: [] },
       },
       whiteboardState: {
         pages: [{ id: 1, bg: 'grid', strokes: [] }],
@@ -550,6 +551,7 @@ function getRoomStateSnapshot(room, forIdentity = '') {
     isRecording: Boolean(room.roomControl.isRecording),
     sharedFiles: room.roomControl.sharedFiles.slice(-50),
     stageFileId: room.roomControl.stageFileId,
+    stageAnnotations: room.roomControl.stageAnnotations || { screen: [], doc: [] },
     kicked: Boolean(forIdentity && room.kickedIdentities.has(forIdentity)),
     participants: list,
     handQueue,
@@ -1406,6 +1408,7 @@ async function handleApi(req, res, urlObj) {
     room.roomControl.status = 'ended';
     room.roomControl.isRecording = false;
     room.roomControl.stageFileId = null;
+    room.roomControl.stageAnnotations = { screen: [], doc: [] };
     room.roomControl.chatMessages = [];
     room.roomControl.activePoll = null;
     room.whiteboardState = {
@@ -1655,7 +1658,57 @@ async function handleApi(req, res, urlObj) {
     if (id && !room.roomControl.sharedFiles.some((f) => f.id === id)) {
       return sendJson(res, 404, { ok: false, error: 'ظپط§غŒظ„ ظ…ظˆط±ط¯ ظ†ط¸ط± غŒط§ظپطھ ظ†ط´ط¯.' });
     }
+    const prevStageId = room.roomControl.stageFileId;
     room.roomControl.stageFileId = id;
+    if (prevStageId !== id) {
+      room.roomControl.stageAnnotations.doc = [];
+    }
+    return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/stage/annotation') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
+    const body = await readJsonBody(req);
+    const surface = body.surface === 'screen' ? 'screen' : body.surface === 'doc' ? 'doc' : null;
+    if (!surface) {
+      return sendJson(res, 400, { ok: false, error: 'ط¨ط®ط´ ط­ط§ط´غŒظ‡â€Œظ†ظˆغŒط³غŒ ظ†ط§ظ…ط¹طھط¨ط± ط§ط³طھ.' });
+    }
+    if (!room.roomControl.stageAnnotations) {
+      room.roomControl.stageAnnotations = { screen: [], doc: [] };
+    }
+    const list = room.roomControl.stageAnnotations[surface];
+    const op = String(body.op || '').trim();
+    if (op === 'clear') {
+      room.roomControl.stageAnnotations[surface] = [];
+    } else if (op === 'undo') {
+      const sid = String(body.strokeId || '').trim();
+      if (sid) {
+        const idx = list.findIndex((s) => s.id === sid);
+        if (idx >= 0) list.splice(idx, 1);
+      } else {
+        list.pop();
+      }
+    } else if (op === 'add' && body.stroke && Array.isArray(body.stroke.points)) {
+      const pts = body.stroke.points
+        .slice(0, 600)
+        .map((pt) => ({
+          x: Math.max(0, Math.min(1, Number(pt?.x) || 0)),
+          y: Math.max(0, Math.min(1, Number(pt?.y) || 0)),
+        }));
+      if (pts.length) {
+        list.push({
+          id: String(body.stroke.id || crypto.randomBytes(4).toString('hex')).slice(0, 32),
+          tool: body.stroke.tool === 'highlighter' ? 'highlighter' : 'pen',
+          color: String(body.stroke.color || '#ef4444').slice(0, 24),
+          size: Number(body.stroke.size) || 3.5,
+          points: pts,
+        });
+        if (list.length > 400) list.shift();
+      }
+    }
+    room.lastActivityAt = Date.now();
     return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
 
