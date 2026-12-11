@@ -2237,14 +2237,17 @@ html {
 /* Mobile Bottom-Sheet Drawer & Compact Widgets (<= 640px) */
 @media (max-width: 640px) {
   .wb-tools-drawer {
+    position: fixed;
     top: auto;
     right: 8px;
     left: 8px;
     bottom: 8px;
     width: auto;
     max-width: none;
-    max-height: 62%;
+    max-height: 72vh;
+    z-index: 9999;
     border-radius: 16px;
+    box-shadow: 0 -8px 32px rgba(15, 23, 42, 0.28);
   }
 
   .wb-drawer-grid {
