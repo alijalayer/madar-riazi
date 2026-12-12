@@ -933,6 +933,8 @@
           window.VoiceClassWB.onData(msg);
         } else if (msg && typeof msg.type === 'string' && msg.type.startsWith('stage_annot_') && window.StageAnnotator) {
           window.StageAnnotator.onData(msg);
+        } else if (msg && msg.type === 'doc_view' && window.AdobePods?.onDocView) {
+          window.AdobePods.onDocView(msg);
         }
       } catch {
         // ignore non-json packets

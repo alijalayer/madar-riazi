@@ -497,6 +497,7 @@ function getOrCreateRoom(roomId, meta = {}) {
         isRecording: false,
         sharedFiles: [],
         stageFileId: null,
+        docView: null,
         stageAnnotations: { screen: [], doc: [] },
       },
       whiteboardState: {
@@ -832,6 +833,7 @@ function getRoomStateSnapshot(room, forIdentity = '') {
     isRecording: Boolean(room.roomControl.isRecording),
     sharedFiles: room.roomControl.sharedFiles.slice(-50),
     stageFileId: room.roomControl.stageFileId,
+    docView: room.roomControl.docView || null,
     stageAnnotations: room.roomControl.stageAnnotations || { screen: [], doc: [] },
     kicked: Boolean(forIdentity && room.kickedIdentities.has(forIdentity)),
     participants: list,
@@ -1713,6 +1715,7 @@ async function handleApi(req, res, urlObj) {
     room.roomControl.status = 'ended';
     room.roomControl.isRecording = false;
     room.roomControl.stageFileId = null;
+    room.roomControl.docView = null;
     room.roomControl.stageAnnotations = { screen: [], doc: [] };
     room.roomControl.chatMessages = [];
     room.roomControl.activePoll = null;
@@ -1949,7 +1952,10 @@ async function handleApi(req, res, urlObj) {
       if (removed.previewStoredName) {
         try { fs.unlinkSync(path.join(roomDir, removed.previewStoredName)); } catch {}
       }
-      if (room.roomControl.stageFileId === id) room.roomControl.stageFileId = null;
+      if (room.roomControl.stageFileId === id) {
+        room.roomControl.stageFileId = null;
+        room.roomControl.docView = null;
+      }
     }
     return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
@@ -1967,8 +1973,29 @@ async function handleApi(req, res, urlObj) {
     room.roomControl.stageFileId = id;
     if (prevStageId !== id) {
       room.roomControl.stageAnnotations.doc = [];
+      room.roomControl.docView = id ? { fileId: id, page: 1, totalPages: 1, zoom: 1, scrollRatio: 0, updatedAt: Date.now() } : null;
     }
     return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/files/doc-view') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const { claims, room } = auth;
+    const body = await readJsonBody(req);
+    const fileId = body.fileId ? String(body.fileId).trim() : room.roomControl.stageFileId;
+    if (!fileId || fileId !== room.roomControl.stageFileId) {
+      return sendJson(res, 200, { ok: true, docView: room.roomControl.docView || null });
+    }
+    const prev = room.roomControl.docView && room.roomControl.docView.fileId === fileId
+      ? room.roomControl.docView
+      : { fileId, page: 1, totalPages: 1, zoom: 1, scrollRatio: 0 };
+    const totalPages = Math.max(1, Math.min(500, Math.round(clampNum(body.totalPages, 1, 500, prev.totalPages || 1))));
+    const page = Math.max(1, Math.min(totalPages, Math.round(clampNum(body.page, 1, totalPages, prev.page || 1))));
+    const zoom = Number(clampNum(body.zoom, 0.5, 2.5, prev.zoom || 1).toFixed(2));
+    const scrollRatio = Number(clampNum(body.scrollRatio, 0, 1, prev.scrollRatio || 0).toFixed(4));
+    room.roomControl.docView = { fileId, page, totalPages, zoom, scrollRatio, updatedAt: Date.now() };
+    return sendJson(res, 200, { ok: true, docView: room.roomControl.docView });
   }
 
   if (req.method === 'POST' && pathname === '/api/stage/annotation') {

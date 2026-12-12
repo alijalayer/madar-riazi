@@ -37,7 +37,366 @@
     lastFilesKey: '',
     lastStageFileId: null,
     autoStageNextUpload: false,
+    docSync: {
+      fileId: null,
+      pdfDoc: null,
+      page: 1,
+      totalPages: 1,
+      zoom: 1,
+      scrollRatio: 0,
+      isPdf: false,
+      isHtml: false,
+      rendering: false,
+      pendingRender: false,
+      lastDcAt: 0,
+      lastServerAt: 0,
+      scrollSendTimer: null,
+      persistTimer: null,
+      applyingRemoteScroll: false,
+    },
   };
+
+  function resetDocSync() {
+    const ds = ac.docSync;
+    clearTimeout(ds.scrollSendTimer);
+    clearTimeout(ds.persistTimer);
+    if (ds.pdfDoc) {
+      try { ds.pdfDoc.destroy(); } catch {}
+    }
+    ds.fileId = null;
+    ds.pdfDoc = null;
+    ds.page = 1;
+    ds.totalPages = 1;
+    ds.zoom = 1;
+    ds.scrollRatio = 0;
+    ds.isPdf = false;
+    ds.isHtml = false;
+    ds.rendering = false;
+    ds.pendingRender = false;
+    ds.lastDcAt = 0;
+    ds.lastServerAt = 0;
+    ds.scrollSendTimer = null;
+    ds.persistTimer = null;
+    ds.applyingRemoteScroll = false;
+  }
+
+  function publishDocView({ persist = true, immediatePersist = false } = {}) {
+    if (!isTeacher()) return;
+    const ds = ac.docSync;
+    if (!ds.fileId) return;
+    const payloadObj = {
+      type: 'doc_view',
+      fileId: ds.fileId,
+      page: ds.page,
+      totalPages: ds.totalPages,
+      zoom: ds.zoom,
+      scrollRatio: ds.scrollRatio,
+      dcAt: Date.now(),
+    };
+    try {
+      const room = ac.hooks?.room;
+      if (room?.localParticipant) {
+        const bytes = new TextEncoder().encode(JSON.stringify(payloadObj));
+        room.localParticipant.publishData(bytes, { reliable: true }).catch(() => {});
+      }
+    } catch {}
+    if (!persist) return;
+    const sendPersist = () => {
+      postApi('/api/files/doc-view', {
+        fileId: ds.fileId,
+        page: ds.page,
+        totalPages: ds.totalPages,
+        zoom: ds.zoom,
+        scrollRatio: ds.scrollRatio,
+      }).catch(() => {});
+    };
+    clearTimeout(ds.persistTimer);
+    if (immediatePersist) {
+      sendPersist();
+    } else {
+      ds.persistTimer = setTimeout(sendPersist, 260);
+    }
+  }
+
+  function updatePdfToolbarUi() {
+    const ds = ac.docSync;
+    const ind = $('ac-pdf-page-ind');
+    if (ind) {
+      ind.textContent = isTeacher()
+        ? `صفحه ${fa(ds.page)} از ${fa(ds.totalPages)}`
+        : `📄 صفحه ${fa(ds.page)} از ${fa(ds.totalPages)} • همگام زنده با معلم`;
+    }
+    const prevBtn = $('ac-pdf-prev');
+    const nextBtn = $('ac-pdf-next');
+    if (prevBtn) prevBtn.disabled = ds.page <= 1;
+    if (nextBtn) nextBtn.disabled = ds.page >= ds.totalPages;
+    const zoomEl = $('ac-pdf-zoom-lbl');
+    if (zoomEl) zoomEl.textContent = `${fa(Math.round(ds.zoom * 100))}٪`;
+  }
+
+  function applyScrollRatioToViewport(ratio) {
+    const ds = ac.docSync;
+    const safeRatio = Math.max(0, Math.min(1, Number(ratio) || 0));
+    ds.applyingRemoteScroll = true;
+    try {
+      if (ds.isPdf) {
+        const vp = $('ac-pdf-viewport');
+        if (vp) {
+          const maxScroll = Math.max(0, vp.scrollHeight - vp.clientHeight);
+          vp.scrollTop = Math.round(safeRatio * maxScroll);
+        }
+      } else if (ds.isHtml) {
+        const ifr = $('ac-doc-html-iframe');
+        const doc = ifr?.contentDocument;
+        const win = ifr?.contentWindow;
+        if (doc && win) {
+          const el = doc.scrollingElement || doc.documentElement || doc.body;
+          const maxScroll = Math.max(0, (el?.scrollHeight || 0) - win.innerHeight);
+          win.scrollTo({ top: Math.round(safeRatio * maxScroll), behavior: 'auto' });
+        }
+      }
+    } catch {}
+    setTimeout(() => { ds.applyingRemoteScroll = false; }, 60);
+  }
+
+  async function renderCurrentPdfPage() {
+    const ds = ac.docSync;
+    if (!ds.pdfDoc || !ds.isPdf) return;
+    if (ds.rendering) {
+      ds.pendingRender = true;
+      return;
+    }
+    ds.rendering = true;
+    ds.pendingRender = false;
+    try {
+      const pageNum = Math.max(1, Math.min(ds.totalPages, ds.page));
+      ds.page = pageNum;
+      updatePdfToolbarUi();
+      const page = await ds.pdfDoc.getPage(pageNum);
+      const canvas = $('ac-pdf-canvas');
+      const vpWrap = $('ac-pdf-viewport');
+      if (!canvas || !vpWrap) return;
+
+      const baseVp = page.getViewport({ scale: 1 });
+      const availW = Math.max(260, vpWrap.clientWidth - 20);
+      const fitScale = Math.min(2.2, availW / baseVp.width);
+      const scale = Math.max(0.45, fitScale * ds.zoom);
+      const viewport = page.getViewport({ scale });
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+
+      canvas.width = Math.round(viewport.width * dpr);
+      canvas.height = Math.round(viewport.height * dpr);
+      canvas.style.width = `${Math.round(viewport.width)}px`;
+      canvas.style.height = `${Math.round(viewport.height)}px`;
+
+      const ctx = canvas.getContext('2d');
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      await page.render({ canvasContext: ctx, viewport }).promise;
+
+      const status = $('ac-pdf-loading');
+      if (status) status.classList.add('hidden');
+      applyScrollRatioToViewport(ds.scrollRatio);
+      if (window.StageAnnotator) window.StageAnnotator.refreshLayout('doc');
+    } catch {
+      const status = $('ac-pdf-loading');
+      if (status) {
+        status.textContent = 'خطا در نمایش صفحه؛ می‌توانید فایل را دانلود کنید.';
+        status.classList.remove('hidden');
+      }
+    } finally {
+      ds.rendering = false;
+      if (ds.pendingRender) {
+        renderCurrentPdfPage();
+      }
+    }
+  }
+
+  async function mountSyncedPdfViewer(docBody, fileId, pdfSrc, initialDocView, extraDlHtml = '') {
+    resetDocSync();
+    const ds = ac.docSync;
+    ds.fileId = fileId;
+    ds.isPdf = true;
+    if (initialDocView && initialDocView.fileId === fileId) {
+      ds.page = Math.max(1, Number(initialDocView.page) || 1);
+      ds.totalPages = Math.max(ds.page, Number(initialDocView.totalPages) || 1);
+      ds.zoom = Math.max(0.5, Math.min(2.5, Number(initialDocView.zoom) || 1));
+      ds.scrollRatio = Math.max(0, Math.min(1, Number(initialDocView.scrollRatio) || 0));
+      ds.lastServerAt = Number(initialDocView.updatedAt) || 0;
+    }
+
+    const teacherControls = isTeacher()
+      ? `
+        <div class="ac-pdf-nav-group">
+          <button type="button" id="ac-pdf-prev" class="wb-btn" title="صفحه قبل">▶ قبلی</button>
+          <span id="ac-pdf-page-ind" class="ac-pdf-page-pill">صفحه ${fa(ds.page)}</span>
+          <button type="button" id="ac-pdf-next" class="wb-btn wb-btn-primary" title="صفحه بعد">بعدی ◀</button>
+        </div>
+        <div class="ac-pdf-zoom-group">
+          <button type="button" id="ac-pdf-zoom-out" class="wb-btn" title="کوچک‌نمایی">−</button>
+          <span id="ac-pdf-zoom-lbl" class="ac-pdf-zoom-lbl">${fa(Math.round(ds.zoom * 100))}٪</span>
+          <button type="button" id="ac-pdf-zoom-in" class="wb-btn" title="بزرگ‌نمایی">+</button>
+          ${extraDlHtml}
+        </div>
+      `
+      : `
+        <span id="ac-pdf-page-ind" class="ac-pdf-page-pill ac-pdf-sync-pill">📄 صفحه ${fa(ds.page)} • همگام زنده با معلم</span>
+        ${extraDlHtml}
+      `;
+
+    docBody.innerHTML = `
+      <div class="ac-pdf-viewer">
+        <div id="ac-pdf-bar" class="ac-pdf-bar">${teacherControls}</div>
+        <div id="ac-pdf-viewport" class="ac-pdf-viewport${isTeacher() ? '' : ' is-student'}">
+          <div id="ac-pdf-loading" class="ac-pdf-loading">در حال بارگذاری سند همگام‌سازی‌شده...</div>
+          <canvas id="ac-pdf-canvas" class="ac-pdf-canvas"></canvas>
+        </div>
+      </div>
+    `;
+
+    if (isTeacher()) {
+      $('ac-pdf-prev')?.addEventListener('click', () => {
+        if (ds.page > 1) {
+          ds.page -= 1;
+          ds.scrollRatio = 0;
+          renderCurrentPdfPage();
+          publishDocView({ persist: true, immediatePersist: true });
+        }
+      });
+      $('ac-pdf-next')?.addEventListener('click', () => {
+        if (ds.page < ds.totalPages) {
+          ds.page += 1;
+          ds.scrollRatio = 0;
+          renderCurrentPdfPage();
+          publishDocView({ persist: true, immediatePersist: true });
+        }
+      });
+      $('ac-pdf-zoom-in')?.addEventListener('click', () => {
+        ds.zoom = Number(Math.min(2.2, ds.zoom + 0.15).toFixed(2));
+        renderCurrentPdfPage();
+        publishDocView({ persist: true, immediatePersist: true });
+      });
+      $('ac-pdf-zoom-out')?.addEventListener('click', () => {
+        ds.zoom = Number(Math.max(0.6, ds.zoom - 0.15).toFixed(2));
+        renderCurrentPdfPage();
+        publishDocView({ persist: true, immediatePersist: true });
+      });
+      const vp = $('ac-pdf-viewport');
+      vp?.addEventListener('scroll', () => {
+        if (ds.applyingRemoteScroll) return;
+        const maxScroll = Math.max(1, vp.scrollHeight - vp.clientHeight);
+        ds.scrollRatio = Number(Math.max(0, Math.min(1, vp.scrollTop / maxScroll)).toFixed(4));
+        clearTimeout(ds.scrollSendTimer);
+        ds.scrollSendTimer = setTimeout(() => {
+          publishDocView({ persist: true, immediatePersist: false });
+        }, 70);
+      }, { passive: true });
+    }
+
+    if (!window.pdfjsLib) {
+      const loading = $('ac-pdf-loading');
+      if (loading) loading.textContent = 'نمایشگر PDF بارگذاری نشد؛ لطفاً صفحه را رفرش کنید.';
+      return;
+    }
+
+    try {
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = '/vendor/pdfjs/pdf.worker.min.js';
+      const loadingTask = window.pdfjsLib.getDocument({ url: pdfSrc, withCredentials: true });
+      const pdf = await loadingTask.promise;
+      if (ds.fileId !== fileId) {
+        try { pdf.destroy(); } catch {}
+        return;
+      }
+      ds.pdfDoc = pdf;
+      ds.totalPages = Math.max(1, pdf.numPages || 1);
+      if (ds.page > ds.totalPages) ds.page = ds.totalPages;
+      updatePdfToolbarUi();
+      await renderCurrentPdfPage();
+      if (isTeacher()) {
+        publishDocView({ persist: true, immediatePersist: true });
+      }
+    } catch {
+      const loading = $('ac-pdf-loading');
+      if (loading) loading.textContent = 'بارگذاری پیش‌نمایش سند با خطا مواجه شد؛ از دکمه دانلود استفاده کنید.';
+    }
+  }
+
+  function mountSyncedHtmlViewer(docBody, fileId, htmlSrc, initialDocView, extraDlHtml = '') {
+    resetDocSync();
+    const ds = ac.docSync;
+    ds.fileId = fileId;
+    ds.isHtml = true;
+    if (initialDocView && initialDocView.fileId === fileId) {
+      ds.scrollRatio = Math.max(0, Math.min(1, Number(initialDocView.scrollRatio) || 0));
+      ds.lastServerAt = Number(initialDocView.updatedAt) || 0;
+    }
+
+    docBody.innerHTML = `
+      <div class="ac-pdf-viewer">
+        <div class="ac-pdf-bar">
+          <span class="ac-pdf-page-pill ac-pdf-sync-pill">${isTeacher() ? '📊 اسکرول این جدول به‌صورت زنده برای دانش‌آموزان همگام می‌شود' : '📊 نمایش همگام زنده با معلم'}</span>
+          ${extraDlHtml}
+        </div>
+        <iframe id="ac-doc-html-iframe" src="${esc(htmlSrc)}" class="ac-doc-html-iframe${isTeacher() ? '' : ' is-student'}"></iframe>
+      </div>
+    `;
+
+    const ifr = $('ac-doc-html-iframe');
+    if (ifr) {
+      ifr.addEventListener('load', () => {
+        if (ds.scrollRatio > 0) applyScrollRatioToViewport(ds.scrollRatio);
+        if (isTeacher()) {
+          try {
+            const win = ifr.contentWindow;
+            const doc = ifr.contentDocument;
+            win?.addEventListener('scroll', () => {
+              if (ds.applyingRemoteScroll) return;
+              const el = doc?.scrollingElement || doc?.documentElement || doc?.body;
+              const maxScroll = Math.max(1, (el?.scrollHeight || 0) - win.innerHeight);
+              ds.scrollRatio = Number(Math.max(0, Math.min(1, win.scrollY / maxScroll)).toFixed(4));
+              clearTimeout(ds.scrollSendTimer);
+              ds.scrollSendTimer = setTimeout(() => {
+                publishDocView({ persist: true, immediatePersist: false });
+              }, 70);
+            }, { passive: true });
+          } catch {}
+        }
+        if (window.StageAnnotator) window.StageAnnotator.refreshLayout('doc');
+      });
+    }
+  }
+
+  function applyRemoteDocView(dv, source = 'server') {
+    if (!dv || isTeacher()) return;
+    const ds = ac.docSync;
+    if (!ds.fileId || dv.fileId !== ds.fileId) return;
+    if (source === 'dc') {
+      const ts = Number(dv.dcAt) || 0;
+      if (ts && ts < ds.lastDcAt) return;
+      if (ts) ds.lastDcAt = ts;
+    } else {
+      const ts = Number(dv.updatedAt) || 0;
+      if (ts && ts <= ds.lastServerAt) return;
+      if (ts) ds.lastServerAt = ts;
+    }
+
+    const maxPages = ds.pdfDoc ? ds.totalPages : Math.max(ds.totalPages || 1, Number(dv.totalPages) || 1);
+    const nextPage = Math.max(1, Math.min(maxPages, Number(dv.page) || 1));
+    const nextZoom = Number(dv.zoom) || ds.zoom || 1;
+    const nextScroll = Number(dv.scrollRatio ?? ds.scrollRatio) || 0;
+    const needsRender = ds.isPdf && ds.pdfDoc && (nextPage !== ds.page || Math.abs(nextZoom - ds.zoom) > 0.01);
+
+    ds.page = nextPage;
+    if (!ds.pdfDoc && Number(dv.totalPages) > ds.totalPages) ds.totalPages = Number(dv.totalPages);
+    ds.zoom = nextZoom;
+    ds.scrollRatio = nextScroll;
+
+    if (needsRender) {
+      renderCurrentPdfPage();
+    } else {
+      updatePdfToolbarUi();
+      applyScrollRatioToViewport(ds.scrollRatio);
+    }
+  }
 
   function classifySharedFile(f) {
     const name = String(f?.name || '');
@@ -237,6 +596,7 @@
       const activeFile = stageId ? files.find((f) => f.id === stageId) : null;
       if (docStage && docBody) {
         if (!activeFile) {
+          resetDocSync();
           docStage.classList.add('hidden');
           docBody.innerHTML = '';
         } else {
@@ -251,27 +611,24 @@
           const viewUrl = authedFileUrl(activeFile.url, false);
           const dlUrl = authedFileUrl(activeFile.url, true);
           const previewUrl = activeFile.previewUrl ? authedFileUrl(activeFile.previewUrl, false) : '';
-          const renderPdfStage = (pdfSrc, extraDlHtml = '') => `
-            <div style="display:flex; flex-direction:column; gap:8px;">
-              <iframe src="${esc(pdfSrc)}" style="width:100%; height:62vh; border:0; border-radius:10px; background:#fff;"></iframe>
-              <div style="display:flex; justify-content:center; gap:8px; flex-wrap:wrap;">
-                <a href="${esc(pdfSrc)}" target="_blank" rel="noopener" class="wb-btn wb-btn-primary" style="text-decoration:none;">↗️ باز کردن کامل (مناسب آیفون و موبایل)</a>
-                ${extraDlHtml}
-              </div>
-            </div>
-          `;
+          const isPreviewPdf = Boolean(previewUrl && /\.pdf(\?|$)/i.test(activeFile.previewUrl || ''));
+          const isPreviewHtml = Boolean(previewUrl && /\.html?(\?|$)/i.test(activeFile.previewUrl || ''));
+          const origDlBtn = `<a href="${esc(dlUrl)}" download="${esc(activeFile.name)}" class="wb-btn" style="text-decoration:none;">⬇️ فایل اصلی ${esc(meta.badge)}</a>`;
+
           if (meta.type === 'img') {
+            resetDocSync();
             docBody.innerHTML = `<img src="${esc(viewUrl)}" alt="${esc(activeFile.name)}" style="max-width:100%; max-height:65vh; border-radius:10px; display:block; margin:0 auto;" />`;
-          } else if (meta.type === 'pdf' || meta.type === 'txt') {
-            docBody.innerHTML = renderPdfStage(viewUrl);
-          } else if (previewUrl) {
-            docBody.innerHTML = renderPdfStage(
-              previewUrl,
-              `<a href="${esc(dlUrl)}" download="${esc(activeFile.name)}" class="wb-btn" style="text-decoration:none;">⬇️ دریافت فایل اصلی ${esc(meta.badge)}</a>`
-            );
+          } else if (meta.type === 'pdf') {
+            mountSyncedPdfViewer(docBody, activeFile.id, viewUrl, serverState.docView);
+          } else if (isPreviewPdf) {
+            mountSyncedPdfViewer(docBody, activeFile.id, previewUrl, serverState.docView, origDlBtn);
+          } else if (isPreviewHtml || meta.type === 'txt') {
+            mountSyncedHtmlViewer(docBody, activeFile.id, isPreviewHtml ? previewUrl : viewUrl, serverState.docView, isPreviewHtml ? origDlBtn : '');
           } else if (meta.type === 'vid') {
+            resetDocSync();
             docBody.innerHTML = `<video src="${esc(viewUrl)}" controls playsinline style="width:100%; max-height:65vh; border-radius:10px; background:#000;"></video>`;
           } else if (meta.type === 'aud') {
+            resetDocSync();
             docBody.innerHTML = `
               <div class="ac-doc-card">
                 <div class="ac-doc-card-ico">${meta.ico}</div>
@@ -282,6 +639,7 @@
               </div>
             `;
           } else {
+            resetDocSync();
             docBody.innerHTML = `
               <div class="ac-doc-card">
                 <div class="ac-doc-card-ico">${meta.ico}</div>
@@ -289,13 +647,15 @@
                 <div class="ac-doc-card-name">${esc(activeFile.name)}</div>
                 <div class="ac-doc-card-meta">${meta.label} • ${formatBytes(activeFile.size)}</div>
                 <a href="${esc(dlUrl)}" download="${esc(activeFile.name)}" class="btn btn-gold btn-sm" style="text-decoration:none;">⬇️ دریافت و باز کردن فایل در دستگاه</a>
-                <div class="ac-doc-card-tip">این فایل برای همه دانش‌آموزان کلاس ارسال و روی صحنه قرار گرفت. برای نمایش زنده ورق‌زدن اسلایدهای پاورپوینت یا اسکرول متن، می‌توانید از گزینه «اشتراک کل صفحه نمایش» نیز استفاده کنید.</div>
+                <div class="ac-doc-card-tip">این فایل برای همه دانش‌آموزان کلاس ارسال و روی صحنه قرار گرفت.</div>
               </div>
             `;
           }
           if (window.StageAnnotator) window.StageAnnotator.refreshLayout('doc');
         }
       }
+    } else if (stageId && serverState.docView) {
+      applyRemoteDocView(serverState.docView);
     }
   }
 
@@ -1159,6 +1519,7 @@
       ac.lastPollKey = '';
       ac.lastFilesKey = '';
       ac.lastStageFileId = null;
+      resetDocSync();
       syncScreenStageUi();
       if ($('ac-screen-video-wrap')) $('ac-screen-video-wrap').innerHTML = '';
       $('ac-doc-stage')?.classList.add('hidden');
@@ -1187,6 +1548,9 @@
     },
     onState(serverState) {
       renderState(serverState);
+    },
+    onDocView(msg) {
+      applyRemoteDocView(msg, 'dc');
     },
   };
 
