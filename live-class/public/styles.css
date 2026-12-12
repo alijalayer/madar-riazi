@@ -796,15 +796,19 @@ textarea {
 
 .participant-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
+  align-items: flex-start;
+  justify-content: flex-start;
+  gap: 8px 10px;
   flex-wrap: wrap;
-  padding: 10px 13px;
+  padding: 10px 12px;
   border-radius: var(--radius-md);
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
   transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.participant-row .ac-stu-check {
+  margin-top: 3px;
 }
 
 .participant-row.is-speaking {
@@ -814,20 +818,23 @@ textarea {
 }
 
 .participant-info {
+  flex: 1 1 calc(100% - 34px);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   min-width: 0;
 }
 
 .participant-name-line {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   flex-wrap: wrap;
   font-weight: 800;
-  font-size: 0.9rem;
+  font-size: 0.88rem;
+  line-height: 1.45;
   color: var(--text-main);
+  overflow-wrap: anywhere;
 }
 
 .participant-tags {
@@ -870,10 +877,21 @@ textarea {
 }
 
 .participant-actions {
+  flex: 1 0 100%;
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 6px;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  padding-top: 6px;
+  border-top: 1px dashed #e2e8f0;
+}
+
+.participant-actions .btn-sm {
+  padding: 5px 10px;
+  font-size: 0.76rem;
+  min-height: 30px;
+  white-space: nowrap;
 }
 
 .empty-roster {
