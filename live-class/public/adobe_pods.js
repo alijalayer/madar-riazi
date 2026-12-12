@@ -45,6 +45,7 @@
       zoom: 1,
       scrollRatio: 0,
       isPdf: false,
+      isSlides: false,
       isHtml: false,
       rendering: false,
       pendingRender: false,
@@ -70,6 +71,7 @@
     ds.zoom = 1;
     ds.scrollRatio = 0;
     ds.isPdf = false;
+    ds.isSlides = false;
     ds.isHtml = false;
     ds.rendering = false;
     ds.pendingRender = false;
@@ -139,7 +141,7 @@
     const safeRatio = Math.max(0, Math.min(1, Number(ratio) || 0));
     ds.applyingRemoteScroll = true;
     try {
-      if (ds.isPdf) {
+      if (ds.isPdf || ds.isSlides) {
         const vp = $('ac-pdf-viewport');
         if (vp) {
           const maxScroll = Math.max(0, vp.scrollHeight - vp.clientHeight);
@@ -365,6 +367,134 @@
     }
   }
 
+  function applySlidesZoom() {
+    const ds = ac.docSync;
+    const stack = $('ac-slides-stack');
+    if (stack) {
+      stack.style.width = `${Math.round(Math.max(50, Math.min(220, ds.zoom * 100)))}%`;
+    }
+    updatePdfToolbarUi();
+  }
+
+  function scrollToSlidePage(pageNum) {
+    const vp = $('ac-pdf-viewport');
+    const img = vp?.querySelector(`.ac-slide-page[data-page="${pageNum}"]`);
+    if (vp && img) {
+      vp.scrollTop = Math.max(0, img.offsetTop - 8);
+      const maxScroll = Math.max(1, vp.scrollHeight - vp.clientHeight);
+      ac.docSync.scrollRatio = Number(Math.max(0, Math.min(1, vp.scrollTop / maxScroll)).toFixed(4));
+    }
+  }
+
+  function mountSyncedSlidesViewer(docBody, fileId, slideUrls, initialDocView, extraDlHtml = '') {
+    resetDocSync();
+    const ds = ac.docSync;
+    ds.fileId = fileId;
+    ds.isSlides = true;
+    ds.totalPages = Math.max(1, slideUrls.length);
+    if (initialDocView && initialDocView.fileId === fileId) {
+      ds.page = Math.max(1, Math.min(ds.totalPages, Number(initialDocView.page) || 1));
+      ds.zoom = Math.max(0.5, Math.min(2.2, Number(initialDocView.zoom) || 1));
+      ds.scrollRatio = Math.max(0, Math.min(1, Number(initialDocView.scrollRatio) || 0));
+      ds.lastServerAt = Number(initialDocView.updatedAt) || 0;
+    }
+
+    const teacherControls = isTeacher()
+      ? `
+        <div class="ac-pdf-nav-group">
+          <button type="button" id="ac-pdf-prev" class="wb-btn" title="صفحه قبل">▲ قبلی</button>
+          <span id="ac-pdf-page-ind" class="ac-pdf-page-pill">صفحه ${fa(ds.page)} از ${fa(ds.totalPages)}</span>
+          <button type="button" id="ac-pdf-next" class="wb-btn wb-btn-primary" title="صفحه بعد">بعدی ▼</button>
+        </div>
+        <div class="ac-pdf-zoom-group">
+          <button type="button" id="ac-pdf-zoom-out" class="wb-btn" title="کوچک‌نمایی">−</button>
+          <span id="ac-pdf-zoom-lbl" class="ac-pdf-zoom-lbl">${fa(Math.round(ds.zoom * 100))}٪</span>
+          <button type="button" id="ac-pdf-zoom-in" class="wb-btn" title="بزرگ‌نمایی">+</button>
+          ${extraDlHtml}
+        </div>
+      `
+      : `
+        <span id="ac-pdf-page-ind" class="ac-pdf-page-pill ac-pdf-sync-pill">📄 صفحه ${fa(ds.page)} از ${fa(ds.totalPages)} • همگام زنده با معلم</span>
+        ${extraDlHtml}
+      `;
+
+    const slidesHtml = slideUrls
+      .map(
+        (u, idx) => `
+          <div class="ac-slide-page" data-page="${idx + 1}">
+            <img src="${esc(authedFileUrl(u, false))}" alt="صفحه ${fa(idx + 1)}" class="ac-slide-img" loading="${idx < 3 ? 'eager' : 'lazy'}" />
+            <span class="ac-slide-num">${fa(idx + 1)} / ${fa(slideUrls.length)}</span>
+          </div>`
+      )
+      .join('');
+
+    docBody.innerHTML = `
+      <div class="ac-pdf-viewer">
+        <div id="ac-pdf-bar" class="ac-pdf-bar">${teacherControls}</div>
+        <div id="ac-pdf-viewport" class="ac-pdf-viewport${isTeacher() ? '' : ' is-student'}">
+          <div id="ac-slides-stack" class="ac-slides-stack" style="width:${Math.round(ds.zoom * 100)}%;">${slidesHtml}</div>
+        </div>
+      </div>
+    `;
+
+    updatePdfToolbarUi();
+    const vp = $('ac-pdf-viewport');
+
+    if (isTeacher()) {
+      $('ac-pdf-prev')?.addEventListener('click', () => {
+        if (ds.page > 1) {
+          ds.page -= 1;
+          scrollToSlidePage(ds.page);
+          updatePdfToolbarUi();
+          publishDocView({ persist: true, immediatePersist: true });
+        }
+      });
+      $('ac-pdf-next')?.addEventListener('click', () => {
+        if (ds.page < ds.totalPages) {
+          ds.page += 1;
+          scrollToSlidePage(ds.page);
+          updatePdfToolbarUi();
+          publishDocView({ persist: true, immediatePersist: true });
+        }
+      });
+      $('ac-pdf-zoom-in')?.addEventListener('click', () => {
+        ds.zoom = Number(Math.min(2.2, ds.zoom + 0.15).toFixed(2));
+        applySlidesZoom();
+        publishDocView({ persist: true, immediatePersist: true });
+      });
+      $('ac-pdf-zoom-out')?.addEventListener('click', () => {
+        ds.zoom = Number(Math.max(0.6, ds.zoom - 0.15).toFixed(2));
+        applySlidesZoom();
+        publishDocView({ persist: true, immediatePersist: true });
+      });
+      vp?.addEventListener('scroll', () => {
+        if (ds.applyingRemoteScroll) return;
+        const maxScroll = Math.max(1, vp.scrollHeight - vp.clientHeight);
+        ds.scrollRatio = Number(Math.max(0, Math.min(1, vp.scrollTop / maxScroll)).toFixed(4));
+        // Auto-detect visible page number during continuous scroll
+        const pages = vp.querySelectorAll('.ac-slide-page');
+        const mid = vp.scrollTop + vp.clientHeight * 0.35;
+        let curP = ds.page;
+        for (const pEl of pages) {
+          if (pEl.offsetTop <= mid) curP = Number(pEl.dataset.page) || curP;
+        }
+        if (curP !== ds.page) {
+          ds.page = curP;
+          updatePdfToolbarUi();
+        }
+        clearTimeout(ds.scrollSendTimer);
+        ds.scrollSendTimer = setTimeout(() => {
+          publishDocView({ persist: true, immediatePersist: false });
+        }, 65);
+      }, { passive: true });
+      publishDocView({ persist: true, immediatePersist: true });
+    } else if (ds.scrollRatio > 0) {
+      setTimeout(() => applyScrollRatioToViewport(ds.scrollRatio), 250);
+    }
+
+    if (window.StageAnnotator) window.StageAnnotator.refreshLayout('doc');
+  }
+
   function applyRemoteDocView(dv, source = 'server') {
     if (!dv || isTeacher()) return;
     const ds = ac.docSync;
@@ -379,18 +509,23 @@
       if (ts) ds.lastServerAt = ts;
     }
 
-    const maxPages = ds.pdfDoc ? ds.totalPages : Math.max(ds.totalPages || 1, Number(dv.totalPages) || 1);
+    const maxPages = ds.pdfDoc || ds.isSlides ? ds.totalPages : Math.max(ds.totalPages || 1, Number(dv.totalPages) || 1);
     const nextPage = Math.max(1, Math.min(maxPages, Number(dv.page) || 1));
     const nextZoom = Number(dv.zoom) || ds.zoom || 1;
     const nextScroll = Number(dv.scrollRatio ?? ds.scrollRatio) || 0;
-    const needsRender = ds.isPdf && ds.pdfDoc && (nextPage !== ds.page || Math.abs(nextZoom - ds.zoom) > 0.01);
+    const zoomChanged = Math.abs(nextZoom - ds.zoom) > 0.01;
+    const needsRender = ds.isPdf && ds.pdfDoc && (nextPage !== ds.page || zoomChanged);
 
     ds.page = nextPage;
-    if (!ds.pdfDoc && Number(dv.totalPages) > ds.totalPages) ds.totalPages = Number(dv.totalPages);
+    if (!ds.pdfDoc && !ds.isSlides && Number(dv.totalPages) > ds.totalPages) ds.totalPages = Number(dv.totalPages);
     ds.zoom = nextZoom;
     ds.scrollRatio = nextScroll;
 
-    if (needsRender) {
+    if (ds.isSlides) {
+      if (zoomChanged) applySlidesZoom();
+      else updatePdfToolbarUi();
+      applyScrollRatioToViewport(ds.scrollRatio);
+    } else if (needsRender) {
       renderCurrentPdfPage();
     } else {
       updatePdfToolbarUi();
@@ -482,19 +617,89 @@
 
   function showPod(podName) {
     ac.activePod = podName;
-    ['attendees', 'chat', 'poll', 'files'].forEach((p) => {
+    ['attendees', 'attendance', 'chat', 'poll', 'files'].forEach((p) => {
       const el = $(`pod-${p}`);
       if (el) el.classList.toggle('hidden', p !== podName);
     });
     $('ac-pod-tabs')?.querySelectorAll('.ac-pod-tab').forEach((b) => {
       b.classList.toggle('active', b.dataset.pod === podName);
     });
+    if (podName === 'attendance' && isTeacher()) {
+      loadAttendancePod();
+    }
     if (podName === 'chat') {
       ac.lastChatCount = ac.currentChatCount;
       $('ac-chat-badge')?.classList.add('hidden');
       const chatBox = $('ac-chat-messages');
       if (chatBox) chatBox.scrollTop = chatBox.scrollHeight;
     }
+  }
+
+  // ==================== LIVE CLASS ATTENDANCE POD (TEACHER ONLY) ====================
+  let attFilterMode = 'all';
+  let attCache = { entries: [], counts: { total: 0, present: 0, absent: 0, late: 0, excused: 0 } };
+
+  async function loadAttendancePod() {
+    if (!isTeacher() || !ac.session) return;
+    const expBtn = $('ac-att-export-btn');
+    if (expBtn) expBtn.href = authedFileUrl('/api/teacher/attendance/export', false);
+    try {
+      const headers = {};
+      if (ac.session?.sessionToken) headers.Authorization = `Bearer ${ac.session.sessionToken}`;
+      const r = await fetch('/api/teacher/attendance', { headers });
+      const d = await r.json().catch(() => ({}));
+      if (r.ok && Array.isArray(d.entries)) {
+        attCache = { entries: d.entries, counts: d.counts || attCache.counts };
+        renderAttendancePod();
+      }
+    } catch {}
+  }
+
+  function renderAttendancePod() {
+    const sumEl = $('ac-att-summary');
+    const listEl = $('ac-att-list');
+    if (!listEl) return;
+    const c = attCache.counts || { total: 0, present: 0, absent: 0, late: 0, excused: 0 };
+    if (sumEl) {
+      sumEl.innerHTML = `<span class="ac-att-pill is-present">حاضر: ${fa(c.present)}</span> <span class="ac-att-pill is-absent">غایب: ${fa(c.absent)}</span>${c.late ? ` <span class="ac-att-pill is-late">تأخیر: ${fa(c.late)}</span>` : ''}${c.excused ? ` <span class="ac-att-pill is-excused">موجه: ${fa(c.excused)}</span>` : ''}`;
+    }
+    const items = attFilterMode === 'absent'
+      ? attCache.entries.filter((e) => e.status === 'absent')
+      : attCache.entries;
+    if (!items.length) {
+      listEl.innerHTML = `<div class="ac-empty-msg">${attFilterMode === 'absent' ? '🎉 هیچ غایبی ندارید!' : 'لیست دانش‌آموزان این کلاس خالی است.'}</div>`;
+      return;
+    }
+    listEl.innerHTML = items.map((e) => {
+      const joinTime = e.firstJoinedAt ? new Date(e.firstJoinedAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : '';
+      return `
+        <div class="ac-att-row is-${esc(e.status)}">
+          <div class="ac-att-top">
+            <span class="ac-att-name">${e.onlineNow ? '<span class="ac-att-dot" title="هم‌اکنون آنلاین"></span>' : ''}${esc(e.name)}</span>
+            ${joinTime ? `<span class="ac-att-time">ورود ${joinTime}</span>` : ''}
+          </div>
+          <div class="ac-att-btns">
+            <button type="button" class="ac-att-btn${e.status === 'present' ? ' is-active is-present' : ''}" data-att-key="${esc(e.key)}" data-att-st="present">✅ حاضر</button>
+            <button type="button" class="ac-att-btn${e.status === 'absent' ? ' is-active is-absent' : ''}" data-att-key="${esc(e.key)}" data-att-st="absent">❌ غایب</button>
+            <button type="button" class="ac-att-btn${e.status === 'late' ? ' is-active is-late' : ''}" data-att-key="${esc(e.key)}" data-att-st="late">⏰ تأخیر</button>
+            <button type="button" class="ac-att-btn${e.status === 'excused' ? ' is-active is-excused' : ''}" data-att-key="${esc(e.key)}" data-att-st="excused">📝 موجه</button>
+          </div>
+        </div>`;
+    }).join('');
+
+    listEl.querySelectorAll('[data-att-key]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const key = btn.dataset.attKey;
+        const status = btn.dataset.attSt;
+        try {
+          const d = await postApi('/api/teacher/attendance', { key, status });
+          if (Array.isArray(d.entries)) {
+            attCache = { entries: d.entries, counts: d.counts || attCache.counts };
+            renderAttendancePod();
+          }
+        } catch {}
+      });
+    });
   }
 
   function formatBytes(b) {
@@ -615,9 +820,12 @@
           const isPreviewHtml = Boolean(previewUrl && /\.html?(\?|$)/i.test(activeFile.previewUrl || ''));
           const origDlBtn = `<a href="${esc(dlUrl)}" download="${esc(activeFile.name)}" class="wb-btn" style="text-decoration:none;">⬇️ فایل اصلی ${esc(meta.badge)}</a>`;
 
+          const slideUrls = Array.isArray(activeFile.slideUrls) ? activeFile.slideUrls : [];
           if (meta.type === 'img') {
             resetDocSync();
             docBody.innerHTML = `<img src="${esc(viewUrl)}" alt="${esc(activeFile.name)}" style="max-width:100%; max-height:65vh; border-radius:10px; display:block; margin:0 auto;" />`;
+          } else if (slideUrls.length > 0) {
+            mountSyncedSlidesViewer(docBody, activeFile.id, slideUrls, serverState.docView, meta.type === 'pdf' ? '' : origDlBtn);
           } else if (meta.type === 'pdf') {
             mountSyncedPdfViewer(docBody, activeFile.id, viewUrl, serverState.docView);
           } else if (isPreviewPdf) {
@@ -1357,6 +1565,14 @@
       ac.screenStageHidden = false;
       syncScreenStageUi();
     });
+    $('ac-att-filter-btn')?.addEventListener('click', () => {
+      attFilterMode = attFilterMode === 'all' ? 'absent' : 'all';
+      const btn = $('ac-att-filter-btn');
+      if (btn) btn.textContent = attFilterMode === 'absent' ? 'نمایش همه' : 'فقط غایبین';
+      renderAttendancePod();
+    });
+    $('ac-att-refresh-btn')?.addEventListener('click', () => loadAttendancePod());
+
     $('ac-doc-stage-close')?.addEventListener('click', async () => {
       const res = await postApi('/api/files/stage', { id: null }).catch(() => null);
       if (res?.state) renderState(res.state);
@@ -1481,6 +1697,7 @@
       ac.lastPollKey = '';
       ac.lastFilesKey = '';
       ac.lastStageFileId = null;
+      $('ac-attendance-tab-btn')?.classList.toggle('hidden', !isTeacher());
       showPod('attendees');
     },
     onLeave() {
@@ -1548,6 +1765,9 @@
     },
     onState(serverState) {
       renderState(serverState);
+      if (ac.activePod === 'attendance' && isTeacher()) {
+        loadAttendancePod();
+      }
     },
     onDocView(msg) {
       applyRemoteDocView(msg, 'dc');

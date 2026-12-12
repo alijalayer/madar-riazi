@@ -55,6 +55,25 @@ async function convertOfficeToPreview(srcFilePath, outDir, fileId) {
   }
 }
 
+async function renderPdfToSlideImages(pdfPath, outDir, fileId) {
+  if (!pdfPath || !fs.existsSync(pdfPath)) return [];
+  const prefix = path.join(outDir, `${fileId}_s`);
+  try {
+    await execFileAsync(
+      'pdftoppm',
+      ['-png', '-r', '144', '-scale-to-x', '1280', '-scale-to-y', '-1', '-l', '60', pdfPath, prefix],
+      { timeout: 35000 }
+    );
+    const basePrefix = `${fileId}_s-`;
+    return fs
+      .readdirSync(outDir)
+      .filter((n) => n.startsWith(basePrefix) && n.endsWith('.png'))
+      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+  } catch {
+    return [];
+  }
+}
+
 const HOST = process.env.HOST || '127.0.0.1';
 const PORT = Number(process.env.PORT || 3567);
 const TEACHER_PASSCODE = String(process.env.TEACHER_PASSCODE || 'demo-teacher-passcode');
@@ -499,6 +518,7 @@ function getOrCreateRoom(roomId, meta = {}) {
         stageFileId: null,
         docView: null,
         stageAnnotations: { screen: [], doc: [] },
+        attendance: { loaded: false, entries: [] },
       },
       whiteboardState: {
         pages: [{ id: 1, bg: 'grid', strokes: [], objects: [] }],
@@ -876,6 +896,95 @@ function parseCookies(req) {
     }
   }
   return out;
+}
+
+async function fetchPortalClassRoster(roomId) {
+  try {
+    const r = await fetch(`http://127.0.0.1:3456/api/internal/class-roster?roomId=${encodeURIComponent(roomId)}`, {
+      method: 'GET',
+      headers: { 'X-Internal-Secret': VOICE_INTERNAL_SECRET },
+    });
+    const d = await r.json().catch(() => ({}));
+    return r.ok && Array.isArray(d.students) ? d.students : [];
+  } catch {
+    return [];
+  }
+}
+
+function normFaName(s) {
+  return String(s || '').replace(/ي/g, 'ی').replace(/ك/g, 'ک').replace(/\s+/g, ' ').trim();
+}
+
+async function ensureRoomAttendanceLoaded(room) {
+  if (!room.roomControl.attendance) {
+    room.roomControl.attendance = { loaded: false, entries: [] };
+  }
+  const att = room.roomControl.attendance;
+  if (!att.loaded) {
+    const roster = await fetchPortalClassRoster(room.roomId);
+    att.loaded = true;
+    for (const s of roster) {
+      const key = `acc_${s.id}`;
+      if (!att.entries.some((e) => e.key === key)) {
+        att.entries.push({
+          key,
+          accountId: s.id,
+          name: s.name,
+          status: 'absent',
+          manual: false,
+          firstJoinedAt: null,
+          note: '',
+        });
+      }
+    }
+  }
+  const onlineStudents = Array.from(room.participants.values()).filter((p) => p.role !== 'teacher');
+  for (const p of onlineStudents) {
+    const pNorm = normFaName(p.name);
+    let entry = att.entries.find((e) => (p.accountId && e.accountId === p.accountId) || normFaName(e.name) === pNorm);
+    if (!entry) {
+      entry = {
+        key: p.accountId ? `acc_${p.accountId}` : `stu_${p.identity}`,
+        accountId: p.accountId || null,
+        name: p.name,
+        status: 'present',
+        manual: false,
+        firstJoinedAt: p.joinedAt || Date.now(),
+        note: '',
+      };
+      att.entries.push(entry);
+    } else {
+      if (!entry.firstJoinedAt) entry.firstJoinedAt = p.joinedAt || Date.now();
+      if (!entry.manual) entry.status = 'present';
+    }
+  }
+  return att;
+}
+
+function buildAttendancePayload(room) {
+  const att = room.roomControl.attendance || { loaded: false, entries: [] };
+  const onlineNames = new Set(
+    Array.from(room.participants.values())
+      .filter((p) => p.role !== 'teacher')
+      .map((p) => normFaName(p.name))
+  );
+  const entries = att.entries.map((e) => ({
+    key: e.key,
+    name: e.name,
+    status: e.status || 'absent',
+    manual: Boolean(e.manual),
+    firstJoinedAt: e.firstJoinedAt || null,
+    onlineNow: onlineNames.has(normFaName(e.name)),
+    note: e.note || '',
+  }));
+  const counts = {
+    total: entries.length,
+    present: entries.filter((e) => e.status === 'present').length,
+    absent: entries.filter((e) => e.status === 'absent').length,
+    late: entries.filter((e) => e.status === 'late').length,
+    excused: entries.filter((e) => e.status === 'excused').length,
+  };
+  return { entries, counts };
 }
 
 function buildSessionCookie(req, token, maxAgeSec = 6 * 3600) {
@@ -1477,6 +1586,7 @@ async function handleApi(req, res, urlObj) {
     room.participants.set(identity, {
       identity,
       userKey: claims.userKey,
+      accountId: isTeacherRole ? null : (claims.accountId || null),
       name: displayName,
       role: isTeacherRole ? 'teacher' : 'student',
       canPublish,
@@ -1485,6 +1595,7 @@ async function handleApi(req, res, urlObj) {
       joinedAt: Date.now(),
       lastSeenAt: Date.now(),
     });
+    ensureRoomAttendanceLoaded(room).catch(() => {});
 
     const lkToken = createLiveKitToken({
       roomId: room.roomId,
@@ -1717,6 +1828,7 @@ async function handleApi(req, res, urlObj) {
     room.roomControl.stageFileId = null;
     room.roomControl.docView = null;
     room.roomControl.stageAnnotations = { screen: [], doc: [] };
+    room.roomControl.attendance = { loaded: false, entries: [] };
     room.roomControl.chatMessages = [];
     room.roomControl.activePoll = null;
     room.whiteboardState = {
@@ -1912,6 +2024,14 @@ async function handleApi(req, res, urlObj) {
     fs.writeFileSync(storedPath, buf);
     const previewRes = await convertOfficeToPreview(storedPath, roomUploadDir, id);
     const previewStoredName = previewRes ? previewRes.storedName : null;
+    const fileExt = path.extname(storedName).toLowerCase();
+    const isPdfSrc = fileExt === '.pdf' || (previewRes && previewRes.previewType === 'pdf');
+    const pdfPathForSlides = fileExt === '.pdf'
+      ? storedPath
+      : (previewRes && previewRes.previewType === 'pdf' && previewStoredName ? path.join(roomUploadDir, previewStoredName) : null);
+    const slideStoredNames = isPdfSrc && pdfPathForSlides
+      ? await renderPdfToSlideImages(pdfPathForSlides, roomUploadDir, id)
+      : [];
     const fileItem = {
       id,
       name: rawName,
@@ -1919,6 +2039,8 @@ async function handleApi(req, res, urlObj) {
       previewStoredName,
       previewType: previewRes ? previewRes.previewType : null,
       previewUrl: previewStoredName ? `/uploads/${room.roomId}/${previewStoredName}` : null,
+      slideStoredNames,
+      slideUrls: slideStoredNames.map((n) => `/uploads/${room.roomId}/${n}`),
       size: buf.length,
       mime: contentType,
       kind,
@@ -1932,6 +2054,11 @@ async function handleApi(req, res, urlObj) {
         try { fs.unlinkSync(path.join(roomUploadDir, removed.storedName)); } catch {}
         if (removed.previewStoredName) {
           try { fs.unlinkSync(path.join(roomUploadDir, removed.previewStoredName)); } catch {}
+        }
+        if (Array.isArray(removed.slideStoredNames)) {
+          for (const sn of removed.slideStoredNames) {
+            try { fs.unlinkSync(path.join(roomUploadDir, sn)); } catch {}
+          }
         }
       }
     }
@@ -1951,6 +2078,11 @@ async function handleApi(req, res, urlObj) {
       try { fs.unlinkSync(path.join(roomDir, removed.storedName)); } catch {}
       if (removed.previewStoredName) {
         try { fs.unlinkSync(path.join(roomDir, removed.previewStoredName)); } catch {}
+      }
+      if (Array.isArray(removed.slideStoredNames)) {
+        for (const sn of removed.slideStoredNames) {
+          try { fs.unlinkSync(path.join(roomDir, sn)); } catch {}
+        }
       }
       if (room.roomControl.stageFileId === id) {
         room.roomControl.stageFileId = null;
@@ -1976,6 +2108,55 @@ async function handleApi(req, res, urlObj) {
       room.roomControl.docView = id ? { fileId: id, page: 1, totalPages: 1, zoom: 1, scrollRatio: 0, updatedAt: Date.now() } : null;
     }
     return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/teacher/attendance') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    await ensureRoomAttendanceLoaded(auth.room);
+    return sendJson(res, 200, { ok: true, ...buildAttendancePayload(auth.room) });
+  }
+
+  if (req.method === 'POST' && pathname === '/api/teacher/attendance') {
+    const auth = authenticateRoomSession(req, res, { requireTeacher: true });
+    if (!auth) return;
+    const body = await readJsonBody(req);
+    await ensureRoomAttendanceLoaded(auth.room);
+    const key = String(body.key || '').trim();
+    const allowedStatuses = new Set(['present', 'absent', 'late', 'excused']);
+    const status = allowedStatuses.has(body.status) ? body.status : null;
+    const entry = auth.room.roomControl.attendance.entries.find((e) => e.key === key);
+    if (!entry) return sendJson(res, 404, { ok: false, error: 'دانش‌آموز در لیست حضور و غیاب یافت نشد.' });
+    if (status) {
+      entry.status = status;
+      entry.manual = true;
+    }
+    if (body.note !== undefined) {
+      entry.note = String(body.note || '').trim().slice(0, 120);
+    }
+    return sendJson(res, 200, { ok: true, ...buildAttendancePayload(auth.room) });
+  }
+
+  if (req.method === 'GET' && pathname === '/api/teacher/attendance/export') {
+    const auth = authenticateRoomSession(req, res, { urlObj, requireTeacher: true });
+    if (!auth) return;
+    await ensureRoomAttendanceLoaded(auth.room);
+    const payload = buildAttendancePayload(auth.room);
+    const statusFa = { present: 'حاضر', absent: 'غایب', late: 'تأخیر', excused: 'غیبت موجه' };
+    const csvCell = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = ['ردیف,نام دانش‌آموز,وضعیت,ساعت ورود,یادداشت'];
+    payload.entries.forEach((e, idx) => {
+      const timeStr = e.firstJoinedAt ? new Date(e.firstJoinedAt).toLocaleTimeString('fa-IR', { hour: '2-digit', minute: '2-digit' }) : '—';
+      lines.push([idx + 1, e.name, statusFa[e.status] || e.status, timeStr, e.note || ''].map(csvCell).join(','));
+    });
+    const csvBuf = Buffer.from('\uFEFF' + lines.join('\r\n'), 'utf8');
+    res.writeHead(200, {
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="attendance-${auth.room.roomId}.csv"`,
+      'Content-Length': csvBuf.length,
+    });
+    res.end(csvBuf);
+    return;
   }
 
   if (req.method === 'POST' && pathname === '/api/files/doc-view') {

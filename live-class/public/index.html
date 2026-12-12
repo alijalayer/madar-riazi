@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#4f46e5" />
   <title>مدار ریاضی | کلاس زنده و تخته سفید</title>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M16 6a3.5 3.5 0 0 0-3.5 3.5v6.5a3.5 3.5 0 0 0 7 0V9.5A3.5 3.5 0 0 0 16 6Z' fill='%23ffffff'/%3E%3Cpath d='M22 15v1a6 6 0 0 1-12 0v-1M16 22v4M12.5 26h7' stroke='%23e0e7ff' stroke-width='2' stroke-linecap='round' fill='none'/%3E%3C/svg%3E" />
-  <link rel="stylesheet" href="/styles.css?v=12" />
+  <link rel="stylesheet" href="/styles.css?v=13" />
   <link rel="stylesheet" href="/whiteboard.css?v=9" />
 </head>
 <body>
@@ -376,6 +376,7 @@
           <aside class="card ac-side-dock" aria-label="پادهای مدیریت کلاس">
             <div class="ac-pod-tabs" id="ac-pod-tabs">
               <button type="button" class="ac-pod-tab active" data-pod="attendees">👥 حاضرین <span id="roster-total-badge" class="ac-tab-badge">۰</span></button>
+              <button type="button" id="ac-attendance-tab-btn" class="ac-pod-tab hidden" data-pod="attendance">📋 حضور و غیاب</button>
               <button type="button" class="ac-pod-tab" data-pod="chat">💬 چت <span id="ac-chat-badge" class="ac-tab-badge hidden">۰</span></button>
               <button type="button" class="ac-pod-tab" data-pod="poll">📊 نظرسنجی <span id="ac-poll-dot" class="ac-live-dot hidden"></span></button>
               <button type="button" class="ac-pod-tab" data-pod="files">📁 فایل‌ها <span id="ac-files-badge" class="ac-tab-badge hidden">۰</span></button>
@@ -440,6 +441,19 @@
               <div id="ac-files-list" class="ac-files-list">
                 <div class="ac-empty-msg">هنوز فایلی یا ویدئوی ضبط‌شده‌ای به اشتراک گذاشته نشده است.</div>
               </div>
+            </div>
+
+            <!-- Pod 5: Live Class Attendance (Teacher Only) -->
+            <div id="pod-attendance" class="ac-pod-body hidden">
+              <div class="ac-att-head">
+                <div id="ac-att-summary" class="ac-att-summary">در حال دریافت لیست کلاس...</div>
+                <div class="ac-att-actions">
+                  <button type="button" id="ac-att-filter-btn" class="wb-btn" data-filter="all">فقط غایبین</button>
+                  <button type="button" id="ac-att-refresh-btn" class="wb-btn" title="به‌روزرسانی خودکار">🔄</button>
+                  <a id="ac-att-export-btn" href="#" class="wb-btn wb-btn-primary" style="text-decoration:none;">📥 اکسل</a>
+                </div>
+              </div>
+              <div id="ac-att-list" class="ac-att-list"></div>
             </div>
           </aside>
         </div><!-- /.ac-workspace -->
@@ -509,6 +523,6 @@
   <script src="/stage_annotator.js?v=1"></script>
   <script src="/vendor/pdfjs/pdf.min.js?v=1"></script>
   <script src="/app.js?v=15"></script>
-  <script src="/adobe_pods.js?v=12"></script>
+  <script src="/adobe_pods.js?v=13"></script>
 </body>
 </html>
