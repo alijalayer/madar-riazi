@@ -325,9 +325,8 @@ body.wb-fs-active {
 .wb-stage {
   position: relative;
   width: 100%;
-  aspect-ratio: 16 / 9;
-  min-height: 340px;
-  max-height: 70vh;
+  height: clamp(480px, calc(100dvh - 265px), 860px);
+  min-height: 420px;
   background: #ffffff;
   border-radius: 16px;
   overflow: hidden;
