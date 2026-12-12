@@ -571,7 +571,10 @@
         state.session.handRaised = Boolean(me.handRaised);
         if (Boolean(me.canPublish) !== Boolean(state.session.canPublish)) {
           state.session.canPublish = Boolean(me.canPublish);
-          if (!state.session.canPublish && state.micEnabled) {
+          if (state.session.canPublish && !state.micEnabled) {
+            await setMicEnabled(true, { silent: true });
+            showRoomNotice('معلم اجازه صحبت داد و میکروفون شما روشن شد!', 4500);
+          } else if (!state.session.canPublish && state.micEnabled) {
             await setMicEnabled(false, { silent: true });
           }
         }
@@ -707,18 +710,13 @@
         state.session.canPublish = result.canPublish;
       }
       state.serverState = result.state;
-      if (state.session.handRaised && state.session.canPublish) {
-        await setMicEnabled(true, { silent: true });
-      } else if (!state.session.handRaised && state.micEnabled) {
-        await setMicEnabled(false, { silent: true });
-      }
       updateMicButtons();
       renderRoster();
       broadcastStateSync();
       showRoomNotice(
         state.session.handRaised
-          ? 'دست شما بالا رفت و میکروفون همزمان وصل شد.'
-          : 'دست شما پایین آمد و میکروفون قطع شد.',
+          ? 'دست شما بالا رفت؛ منتظر اجازه معلم بمانید.'
+          : 'درخواست صحبت شما لغو شد.',
         3500
       );
     } catch (err) {
@@ -907,7 +905,9 @@
       const changed = allowed !== Boolean(state.session.canPublish);
       state.session.canPublish = allowed;
 
-      if (!allowed && state.micEnabled) {
+      if (allowed && state.session.role === 'student' && !state.micEnabled) {
+        await setMicEnabled(true, { silent: true });
+      } else if (!allowed && state.micEnabled) {
         await setMicEnabled(false, { silent: true });
       }
       updateMicButtons();
@@ -915,7 +915,7 @@
       if (changed && state.session.role === 'student') {
         showRoomNotice(
           allowed
-            ? 'معلم اجازه صحبت داد! اکنون می‌توانید میکروفون را روشن کنید.'
+            ? 'معلم اجازه صحبت داد و میکروفون شما روشن شد!'
             : 'دسترسی میکروفون شما توسط معلم بسته شد.',
           4500
         );

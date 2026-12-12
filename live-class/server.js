@@ -1545,10 +1545,6 @@ async function handleApi(req, res, urlObj) {
     const raised = typeof body.raised === 'boolean' ? body.raised : !p.handRaised;
     p.handRaised = raised;
     p.handRaisedAt = raised ? Date.now() : null;
-    if (p.role === 'student') {
-      p.canPublish = raised;
-      await syncParticipantPermissionWithLiveKit(room, claims.identity, raised);
-    }
     return sendJson(res, 200, {
       ok: true,
       identity: claims.identity,
