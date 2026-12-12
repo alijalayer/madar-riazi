@@ -862,8 +862,31 @@
           if (window.StageAnnotator) window.StageAnnotator.refreshLayout('doc');
         }
       }
-    } else if (stageId && serverState.docView) {
-      applyRemoteDocView(serverState.docView);
+    } else if (stageId) {
+      const activeFile = files.find((f) => f.id === stageId);
+      const slideUrls = Array.isArray(activeFile?.slideUrls) ? activeFile.slideUrls : [];
+      if (ac.docSync.isSlides && slideUrls.length > ac.docSync.totalPages) {
+        const stack = $('ac-slides-stack');
+        if (stack) {
+          const prevCount = ac.docSync.totalPages;
+          const total = slideUrls.length;
+          for (let idx = prevCount; idx < total; idx++) {
+            const pageDiv = document.createElement('div');
+            pageDiv.className = 'ac-slide-page';
+            pageDiv.dataset.page = String(idx + 1);
+            pageDiv.innerHTML = `<img src="${esc(authedFileUrl(slideUrls[idx], false))}" alt="صفحه ${fa(idx + 1)}" class="ac-slide-img" loading="lazy" /><span class="ac-slide-num">${fa(idx + 1)} / ${fa(total)}</span>`;
+            stack.appendChild(pageDiv);
+          }
+          stack.querySelectorAll('.ac-slide-num').forEach((sp, i) => {
+            sp.textContent = `${fa(i + 1)} / ${fa(total)}`;
+          });
+          ac.docSync.totalPages = total;
+          updatePdfToolbarUi();
+        }
+      }
+      if (serverState.docView) {
+        applyRemoteDocView(serverState.docView);
+      }
     }
   }
 
@@ -1668,18 +1691,36 @@
       if (res?.state) renderState(res.state);
     });
 
+    $('ac-poll-add-opt-btn')?.addEventListener('click', () => {
+      const list = $('ac-poll-opts-list');
+      if (!list) return;
+      const curCount = list.querySelectorAll('.ac-poll-opt-inp').length;
+      if (curCount >= 6) {
+        if (ac.hooks?.notice) ac.hooks.notice('حداکثر ۶ گزینه برای هر نظرسنجی قابل تعریف است.');
+        return;
+      }
+      const inp = document.createElement('input');
+      inp.type = 'text';
+      inp.className = 'ac-poll-opt-inp';
+      inp.maxLength = 80;
+      inp.placeholder = `گزینه ${fa(curCount + 1)} (اختیاری)`;
+      list.appendChild(inp);
+      inp.focus();
+    });
+
     $('ac-poll-form')?.addEventListener('submit', async (e) => {
       e.preventDefault();
       const q = $('ac-poll-q').value.trim();
-      const opts = $('ac-poll-opts').value.split(/[-،,]/).map((s) => s.trim()).filter(Boolean);
+      const inputs = Array.from(document.querySelectorAll('#ac-poll-opts-list .ac-poll-opt-inp'));
+      const opts = inputs.map((el) => el.value.trim()).filter(Boolean);
       if (!q || opts.length < 2) {
-        if (ac.hooks?.notice) ac.hooks.notice('لطفاً متن سوال و حداقل ۲ گزینه (جداشده با خط تیره -) وارد کنید.');
+        if (ac.hooks?.notice) ac.hooks.notice('لطفاً متن سوال و حداقل ۲ گزینه در کادرهای زیر وارد کنید.');
         return;
       }
       try {
         const res = await postApi('/api/poll/create', { question: q, options: opts });
         $('ac-poll-q').value = '';
-        $('ac-poll-opts').value = '';
+        inputs.forEach((el) => { el.value = ''; });
         if (res.state) renderState(res.state);
       } catch (err) {
         if (ac.hooks?.notice) ac.hooks.notice(toPersianErr(err, 'ایجاد نظرسنجی انجام نشد.'));

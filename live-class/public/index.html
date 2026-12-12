@@ -425,7 +425,13 @@
                 <button type="button" id="ac-poll-quick-btn" class="btn btn-ghost btn-sm btn-block" style="margin-bottom:8px;">⚡ نظرسنجی آماده: «آیا مبحث را متوجه شدید؟»</button>
                 <form id="ac-poll-form" class="ac-poll-form" novalidate>
                   <input id="ac-poll-q" type="text" maxlength="160" placeholder="متن سوال نظرسنجی..." />
-                  <input id="ac-poll-opts" type="text" maxlength="200" placeholder="گزینه‌ها با خط تیره (مثلاً: بله - خیر - تا حدودی)" />
+                  <div id="ac-poll-opts-list" style="display:flex; flex-direction:column; gap:6px;">
+                    <input type="text" class="ac-poll-opt-inp" maxlength="80" placeholder="گزینه ۱" />
+                    <input type="text" class="ac-poll-opt-inp" maxlength="80" placeholder="گزینه ۲" />
+                    <input type="text" class="ac-poll-opt-inp" maxlength="80" placeholder="گزینه ۳ (اختیاری)" />
+                    <input type="text" class="ac-poll-opt-inp" maxlength="80" placeholder="گزینه ۴ (اختیاری)" />
+                  </div>
+                  <button type="button" id="ac-poll-add-opt-btn" class="wb-btn" style="align-self:flex-start; font-size:0.78rem;">＋ افزودن گزینه</button>
                   <button type="submit" class="btn btn-gold btn-sm btn-block">شروع نظرسنجی زنده</button>
                 </form>
               </div>
@@ -523,6 +529,6 @@
   <script src="/stage_annotator.js?v=1"></script>
   <script src="/vendor/pdfjs/pdf.min.js?v=1"></script>
   <script src="/app.js?v=15"></script>
-  <script src="/adobe_pods.js?v=13"></script>
+  <script src="/adobe_pods.js?v=14"></script>
 </body>
 </html>

@@ -55,23 +55,46 @@ async function convertOfficeToPreview(srcFilePath, outDir, fileId) {
   }
 }
 
-async function renderPdfToSlideImages(pdfPath, outDir, fileId) {
+async function renderPdfToSlideImages(pdfPath, outDir, fileId, fromPage = 1, toPage = 12, timeoutMs = 25000) {
   if (!pdfPath || !fs.existsSync(pdfPath)) return [];
   const prefix = path.join(outDir, `${fileId}_s`);
+  const basePrefix = `${fileId}_s-`;
+  const readGenerated = () => {
+    try {
+      return fs
+        .readdirSync(outDir)
+        .filter((n) => n.startsWith(basePrefix) && n.endsWith('.jpg'))
+        .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    } catch {
+      return [];
+    }
+  };
   try {
     await execFileAsync(
       'pdftoppm',
-      ['-png', '-r', '144', '-scale-to-x', '1280', '-scale-to-y', '-1', '-l', '60', pdfPath, prefix],
-      { timeout: 35000 }
+      [
+        '-jpeg',
+        '-jpegopt',
+        'quality=82',
+        '-r',
+        '108',
+        '-scale-to-x',
+        '1024',
+        '-scale-to-y',
+        '-1',
+        '-f',
+        String(fromPage),
+        '-l',
+        String(toPage),
+        pdfPath,
+        prefix,
+      ],
+      { timeout: timeoutMs }
     );
-    const basePrefix = `${fileId}_s-`;
-    return fs
-      .readdirSync(outDir)
-      .filter((n) => n.startsWith(basePrefix) && n.endsWith('.png'))
-      .sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
   } catch {
-    return [];
+    // Even if pdftoppm hit timeout or end-of-document, return any pages already written
   }
+  return readGenerated();
 }
 
 const HOST = process.env.HOST || '127.0.0.1';
@@ -1930,7 +1953,7 @@ async function handleApi(req, res, urlObj) {
       id: crypto.randomBytes(4).toString('hex'),
       question,
       isOpen: true,
-      options: rawOpts.slice(0, 5).map((text) => ({ text, voters: [] })),
+      options: rawOpts.slice(0, 6).map((text) => ({ text, voters: [] })),
     };
     return sendJson(res, 200, { ok: true, state: getRoomStateSnapshot(room, claims.identity) });
   }
@@ -2030,7 +2053,7 @@ async function handleApi(req, res, urlObj) {
       ? storedPath
       : (previewRes && previewRes.previewType === 'pdf' && previewStoredName ? path.join(roomUploadDir, previewStoredName) : null);
     const slideStoredNames = isPdfSrc && pdfPathForSlides
-      ? await renderPdfToSlideImages(pdfPathForSlides, roomUploadDir, id)
+      ? await renderPdfToSlideImages(pdfPathForSlides, roomUploadDir, id, 1, 12, 25000)
       : [];
     const fileItem = {
       id,
@@ -2048,6 +2071,24 @@ async function handleApi(req, res, urlObj) {
       createdAt: Date.now(),
     };
     room.roomControl.sharedFiles.push(fileItem);
+    // Progressive background conversion for pages 13..120 so large textbooks open in ~2s
+    if (isPdfSrc && pdfPathForSlides && slideStoredNames.length >= 12) {
+      (async () => {
+        try {
+          let prevCount = fileItem.slideStoredNames.length;
+          for (let startP = 13; startP <= 120; startP += 16) {
+            if (!room.roomControl.sharedFiles.some((f) => f.id === id)) break;
+            const endP = Math.min(120, startP + 15);
+            const allNames = await renderPdfToSlideImages(pdfPathForSlides, roomUploadDir, id, startP, endP, 35000);
+            if (allNames.length <= prevCount) break;
+            fileItem.slideStoredNames = allNames;
+            fileItem.slideUrls = allNames.map((n) => `/uploads/${room.roomId}/${n}`);
+            prevCount = allNames.length;
+            if (allNames.length < endP) break;
+          }
+        } catch {}
+      })();
+    }
     if (room.roomControl.sharedFiles.length > 50) {
       const removed = room.roomControl.sharedFiles.shift();
       if (removed) {
